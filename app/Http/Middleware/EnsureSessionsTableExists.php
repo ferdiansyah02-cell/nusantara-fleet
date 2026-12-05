@@ -1,0 +1,62 @@
+<?php
+
+namespace App\Http\Middleware;
+
+use Closure;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
+use Symfony\Component\HttpFoundation\Response;
+use Throwable;
+
+class EnsureSessionsTableExists
+{
+    /** Penanda proses agar pengecekan skema hanya berjalan satu kali per worker */
+    private static bool $verified = false;
+
+    /**
+     * Memastikan tabel `sessions` tersedia secara otomatis saat menggunakan
+     * SESSION_DRIVER=database (mis. pada Vercel Serverless + TiDB Cloud).
+     *
+     * @param  Request  $request  Request HTTP masuk.
+     * @param  Closure(Request): Response  $next  Handler middleware berikutnya.
+     * @return Response
+     */
+    public function handle(Request $request, Closure $next): Response
+    {
+        if (! self::$verified && config('session.driver') === 'database') {
+            try {
+                $table = (string) config('session.table', 'sessions');
+                if (! Schema::hasTable($table)) {
+                    $driver = DB::getDriverName();
+                    if ($driver === 'sqlite') {
+                        DB::statement("CREATE TABLE IF NOT EXISTS \"{$table}\" (
+                            \"id\" VARCHAR(255) NOT NULL PRIMARY KEY,
+                            \"user_id\" INTEGER NULL,
+                            \"ip_address\" VARCHAR(45) NULL,
+                            \"user_agent\" TEXT NULL,
+                            \"payload\" TEXT NOT NULL,
+                            \"last_activity\" INTEGER NOT NULL
+                        )");
+                    } else {
+                        DB::statement("CREATE TABLE IF NOT EXISTS `{$table}` (
+                            `id` VARCHAR(255) NOT NULL PRIMARY KEY,
+                            `user_id` BIGINT UNSIGNED NULL,
+                            `ip_address` VARCHAR(45) NULL,
+                            `user_agent` TEXT NULL,
+                            `payload` LONGTEXT NOT NULL,
+                            `last_activity` INT NOT NULL,
+                            INDEX `idx_sessions_user_id` (`user_id`),
+                            INDEX `idx_sessions_last_activity` (`last_activity`)
+                        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+                    }
+                }
+                self::$verified = true;
+            } catch (Throwable) {
+                config(['session.driver' => 'cookie']);
+            }
+        }
+
+        return $next($request);
+    }
+}
