@@ -1,5 +1,38 @@
 <?php
 
+// Layani aset statis (/assets/*) secara instan sebelum Laravel boot, lengkap dengan header
+// cache 1 tahun (Browser + Vercel Edge CDN) sehingga tidak membebani PHP maupun memicu
+// download file public/index.php dari directive handle:filesystem.
+$requestPath = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/';
+if (str_starts_with($requestPath, '/assets/')) {
+    $assetsRoot = realpath(__DIR__ . '/../public/assets');
+    $relativePath = ltrim(substr($requestPath, strlen('/assets/')), '/');
+    $targetFile = $assetsRoot ? realpath($assetsRoot . DIRECTORY_SEPARATOR . $relativePath) : false;
+
+    if ($targetFile !== false && $assetsRoot !== false && str_starts_with($targetFile, $assetsRoot . DIRECTORY_SEPARATOR) && is_file($targetFile)) {
+        $ext = strtolower(pathinfo($targetFile, PATHINFO_EXTENSION));
+        $mimeTypes = [
+            'css' => 'text/css; charset=utf-8',
+            'js' => 'application/javascript; charset=utf-8',
+            'svg' => 'image/svg+xml',
+            'png' => 'image/png',
+            'jpg' => 'image/jpeg',
+            'jpeg' => 'image/jpeg',
+            'webp' => 'image/webp',
+            'ico' => 'image/x-icon',
+            'woff2' => 'font/woff2',
+        ];
+
+        header('Content-Type: ' . ($mimeTypes[$ext] ?? 'application/octet-stream'));
+        header('Cache-Control: public, max-age=31536000, immutable');
+        header('CDN-Cache-Control: public, max-age=31536000, immutable');
+        header('Vercel-CDN-Cache-Control: public, max-age=31536000, immutable');
+        header('Content-Length: ' . (string) filesize($targetFile));
+        readfile($targetFile);
+        exit;
+    }
+}
+
 // Pastikan folder kompilasi Blade tersedia di /tmp (filesystem Vercel bersifat read-only)
 if (! is_dir('/tmp/views')) {
     @mkdir('/tmp/views', 0755, true);
