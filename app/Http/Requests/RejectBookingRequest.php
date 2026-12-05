@@ -7,13 +7,15 @@ use Illuminate\Foundation\Http\FormRequest;
 class RejectBookingRequest extends FormRequest
 {
     /**
-     * Mengizinkan hanya administrator.
+     * Mengizinkan Kepala Divisi maupun Administrator.
      *
      * @return bool
      */
     public function authorize(): bool
     {
-        return $this->user()?->isAdmin() ?? false;
+        $user = $this->user();
+
+        return $user !== null && ($user->isAdmin() || $user->isDivisionHead());
     }
 
     /**

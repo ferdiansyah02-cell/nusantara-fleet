@@ -16,7 +16,7 @@ class LoginController extends Controller
     /**
      * Menampilkan halaman login aplikasi.
      * Jika database baru dibuat dan tabel users masih kosong (mis. deploy pertama di Vercel),
-     * otomatis menjalankan DatabaseSeeder (4 divisi, 12 kendaraan, 6 akun demo).
+     * otomatis menjalankan DatabaseSeeder.
      *
      * @return View
      */
@@ -26,7 +26,7 @@ class LoginController extends Controller
             if (User::query()->count() === 0) {
                 (new DatabaseSeeder())->run();
             }
-        } catch (Throwable $e) {
+        } catch (Throwable) {
             // Abaikan jika tabel belum dibuat; error akan terlihat saat login
         }
 
@@ -34,7 +34,7 @@ class LoginController extends Controller
     }
 
     /**
-     * Memproses autentikasi pengguna dan mengarahkan sesuai role.
+     * Memproses autentikasi pengguna dan mengarahkan ke portal sesuai peran RBAC.
      *
      * @param  Request  $request  Request kredensial login.
      * @return RedirectResponse
@@ -52,9 +52,22 @@ class LoginController extends Controller
 
         $request->session()->regenerate();
 
-        return $request->user()->isAdmin()
-            ? redirect()->route('admin.dashboard')
-            : redirect()->route('employee.bookings.index');
+        /** @var User $user */
+        $user = $request->user();
+
+        if ($user->isAdmin()) {
+            return redirect()->route('admin.dashboard');
+        }
+
+        if ($user->isDivisionHead()) {
+            return redirect()->route('division-head.approvals.index');
+        }
+
+        if ($user->isDriver()) {
+            return redirect()->route('driver.trips.index');
+        }
+
+        return redirect()->route('employee.bookings.index');
     }
 
     /**

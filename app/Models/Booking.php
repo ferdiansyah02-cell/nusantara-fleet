@@ -13,23 +13,36 @@ class Booking extends Model
     use HasFactory;
 
     public const STATUS_PENDING = 'pending';
+    public const STATUS_PENDING_HEAD_APPROVAL = 'pending_head_approval';
+    public const STATUS_PENDING_ADMIN_APPROVAL = 'pending_admin_approval';
     public const STATUS_APPROVED = 'approved';
     public const STATUS_REJECTED = 'rejected';
     public const STATUS_CANCELLED = 'cancelled';
     public const STATUS_COMPLETED = 'completed';
 
-    /** Status yang masih memblokir ketersediaan kendaraan */
+    /** Status yang masih memblokir ketersediaan kendaraan maupun pengemudi */
     public const ACTIVE_BLOCKING_STATUSES = [
         self::STATUS_PENDING,
+        self::STATUS_PENDING_HEAD_APPROVAL,
+        self::STATUS_PENDING_ADMIN_APPROVAL,
         self::STATUS_APPROVED,
+    ];
+
+    /** Status yang masih dapat dibatalkan oleh pemohon sebelum persetujuan final */
+    public const CANCELLABLE_STATUSES = [
+        self::STATUS_PENDING,
+        self::STATUS_PENDING_HEAD_APPROVAL,
+        self::STATUS_PENDING_ADMIN_APPROVAL,
     ];
 
     /** @var list<string> */
     protected $fillable = [
         'booking_code',
+        'branch_id',
         'user_id',
         'vehicle_id',
         'division_id',
+        'driver_id',
         'driver_name',
         'purpose',
         'destination',
@@ -39,6 +52,7 @@ class Booking extends Model
         'approved_by',
         'approved_at',
         'rejection_reason',
+        'return_reminder_sent_at',
     ];
 
     /**
@@ -52,7 +66,18 @@ class Booking extends Model
             'start_time' => 'datetime',
             'end_time' => 'datetime',
             'approved_at' => 'datetime',
+            'return_reminder_sent_at' => 'datetime',
         ];
+    }
+
+    /**
+     * Cabang operasional tempat peminjaman berlangsung.
+     *
+     * @return BelongsTo<Branch, $this>
+     */
+    public function branch(): BelongsTo
+    {
+        return $this->belongsTo(Branch::class);
     }
 
     /**
@@ -86,13 +111,33 @@ class Booking extends Model
     }
 
     /**
-     * Administrator yang memproses persetujuan/penolakan.
+     * Pengemudi pool yang ditugaskan (null apabila self-drive).
+     *
+     * @return BelongsTo<Driver, $this>
+     */
+    public function driver(): BelongsTo
+    {
+        return $this->belongsTo(Driver::class);
+    }
+
+    /**
+     * Administrator terakhir yang memproses persetujuan/penolakan.
      *
      * @return BelongsTo<User, $this>
      */
     public function approver(): BelongsTo
     {
         return $this->belongsTo(User::class, 'approved_by');
+    }
+
+    /**
+     * Jejak persetujuan berjenjang (Kepala Divisi & Admin Armada).
+     *
+     * @return HasMany<BookingApproval, $this>
+     */
+    public function approvals(): HasMany
+    {
+        return $this->hasMany(BookingApproval::class);
     }
 
     /**
@@ -103,6 +148,16 @@ class Booking extends Model
     public function logs(): HasMany
     {
         return $this->hasMany(VehicleLog::class);
+    }
+
+    /**
+     * Log keberangkatan/check-out pengemudi (jika sudah check-out).
+     *
+     * @return HasOne<VehicleLog, $this>
+     */
+    public function checkoutLog(): HasOne
+    {
+        return $this->hasOne(VehicleLog::class)->where('log_type', 'checked_out');
     }
 
     /**

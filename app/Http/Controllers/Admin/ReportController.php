@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Services\BookingService;
+use App\Services\ReportingService;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -12,75 +13,134 @@ class ReportController extends Controller
 {
     /**
      * @param  BookingService  $bookingService  Layanan pelaporan utilisasi armada.
+     * @param  ReportingService  $reportingService  Layanan analitik Cost per KM & sanitasi CSV.
      */
-    public function __construct(private readonly BookingService $bookingService)
-    {
+    public function __construct(
+        private readonly BookingService $bookingService,
+        private readonly ReportingService $reportingService
+    ) {
     }
 
     /**
-     * Mengekspor laporan pemakaian per divisi dan utilisasi armada ke format CSV
-     * dengan perlindungan anti CSV Formula Injection.
+     * Mengekspor laporan pemakaian per divisi, utilisasi armada + Cost per KM,
+     * serta perbandingan cabang ke format CSV dengan perlindungan anti CSV Formula Injection.
      *
-     * @param  Request  $request  Request berisi parameter bulan (YYYY-MM).
+     * @param  Request  $request  Request berisi parameter bulan (YYYY-MM) dan branch_id opsional.
      * @return StreamedResponse
      */
     public function exportCsv(Request $request): StreamedResponse
     {
+        $user = $request->user();
         $selectedMonth = $request->query('month', Carbon::now()->format('Y-m'));
         $monthStart = Carbon::createFromFormat('Y-m-d', $selectedMonth.'-01')->startOfMonth();
         $monthEnd = $monthStart->copy()->addMonth();
 
-        $divisionReport = $this->bookingService->getDivisionUsageReport($monthStart, $monthEnd);
-        $utilizationReport = $this->bookingService->getMonthlyUtilizationReport($monthStart, $monthEnd);
+        $requestedBranchId = $request->filled('branch_id') ? (int) $request->query('branch_id') : null;
+        $effectiveBranchId = $user->effectiveBranchId($requestedBranchId);
 
-        return response()->streamDownload(function () use ($divisionReport, $utilizationReport): void {
+        $divisionReport = $this->bookingService->getDivisionUsageReport($monthStart, $monthEnd, $effectiveBranchId);
+        $utilizationReport = $this->bookingService->getMonthlyUtilizationReport(
+            $monthStart,
+            $monthEnd,
+            BookingService::MONTHLY_STANDARD_HOURS,
+            $effectiveBranchId
+        );
+        $branchComparison = ($user->isSuperAdmin() && $effectiveBranchId === null)
+            ? $this->bookingService->getBranchComparisonReport($monthStart, $monthEnd)
+            : collect();
+
+        return response()->streamDownload(function () use ($divisionReport, $utilizationReport, $branchComparison): void {
             $out = fopen('php://output', 'w');
 
-            fputcsv($out, ['LAPORAN PEMAKAIAN PER DIVISI']);
-            fputcsv($out, ['Kode Divisi', 'Nama Divisi', 'Total Peminjaman', 'Total Durasi (Jam)', 'Total Jarak (KM)']);
+            fputcsv($out, ['LAPORAN PEMAKAIAN & COST PER KM PER DIVISI']);
+            fputcsv($out, [
+                'Kode Divisi',
+                'Nama Divisi',
+                'Total Peminjaman',
+                'Total Durasi (Jam)',
+                'Total Jarak (KM)',
+                'Biaya Operasional (Rp)',
+                'Cost per KM (Rp/KM)',
+            ]);
             foreach ($divisionReport as $row) {
                 fputcsv($out, [
-                    $this->sanitizeCsvCell($row['division_code']),
-                    $this->sanitizeCsvCell($row['division_name']),
+                    $this->reportingService->sanitizeCsvCell($row['division_code']),
+                    $this->reportingService->sanitizeCsvCell($row['division_name']),
                     $row['total_bookings'],
                     $row['total_hours'],
                     $row['total_distance_km'],
+                    $row['total_operational_cost'],
+                    $row['cost_per_km'],
                 ]);
             }
 
             fputcsv($out, []);
-            fputcsv($out, ['LAPORAN UTILISASI ARMADA']);
-            fputcsv($out, ['No. Polisi', 'Kendaraan', 'Jenis', 'Status', 'Frekuensi', 'Jam Terpakai', 'Utilisasi (%)']);
+            fputcsv($out, ['LAPORAN UTILISASI ARMADA & COST PER KM']);
+            fputcsv($out, [
+                'Cabang',
+                'No. Polisi',
+                'Kendaraan',
+                'Jenis',
+                'Status',
+                'Frekuensi',
+                'Jam Terpakai',
+                'Utilisasi (%)',
+                'Rekomendasi',
+                'Jarak (KM)',
+                'Biaya Operasional (Rp)',
+                'Biaya Servis (Rp)',
+                'Total Biaya (Rp)',
+                'Cost per KM (Rp/KM)',
+            ]);
             foreach ($utilizationReport as $row) {
                 fputcsv($out, [
-                    $this->sanitizeCsvCell($row['plate_number']),
-                    $this->sanitizeCsvCell($row['vehicle_name']),
-                    $this->sanitizeCsvCell($row['type']),
-                    $this->sanitizeCsvCell($row['status']),
+                    $this->reportingService->sanitizeCsvCell($row['branch_code']),
+                    $this->reportingService->sanitizeCsvCell($row['plate_number']),
+                    $this->reportingService->sanitizeCsvCell($row['vehicle_name']),
+                    $this->reportingService->sanitizeCsvCell($row['type']),
+                    $this->reportingService->sanitizeCsvCell($row['status']),
                     $row['usage_count'],
                     $row['used_hours'],
                     $row['utilization_percent'],
+                    $this->reportingService->sanitizeCsvCell($row['recommendation']),
+                    $row['total_distance_km'],
+                    $row['operational_cost'],
+                    $row['maintenance_cost'],
+                    $row['total_cost'],
+                    $row['cost_per_km'],
                 ]);
+            }
+
+            if ($branchComparison->isNotEmpty()) {
+                fputcsv($out, []);
+                fputcsv($out, ['PERBANDINGAN UTILISASI LINTAS CABANG']);
+                fputcsv($out, [
+                    'Kode Cabang',
+                    'Nama Cabang',
+                    'Kota',
+                    'Total Unit',
+                    'Total Peminjaman',
+                    'Jam Terpakai',
+                    'Rata-rata Utilisasi (%)',
+                    'Cost per KM (Rp/KM)',
+                    'Rekomendasi',
+                ]);
+                foreach ($branchComparison as $bRow) {
+                    fputcsv($out, [
+                        $this->reportingService->sanitizeCsvCell($bRow['branch_code']),
+                        $this->reportingService->sanitizeCsvCell($bRow['branch_name']),
+                        $this->reportingService->sanitizeCsvCell($bRow['city']),
+                        $bRow['total_vehicles'],
+                        $bRow['total_bookings'],
+                        $bRow['used_hours'],
+                        $bRow['avg_utilization_percent'],
+                        $bRow['cost_per_km'],
+                        $this->reportingService->sanitizeCsvCell($bRow['recommendation']),
+                    ]);
+                }
             }
 
             fclose($out);
         }, "laporan-armada-{$selectedMonth}.csv", ['Content-Type' => 'text/csv']);
-    }
-
-    /**
-     * Menetralkan karakter pemicu formula spreadsheet (CSV Formula Injection).
-     *
-     * @param  mixed  $value  Nilai sel yang akan ditulis ke CSV.
-     * @return string
-     */
-    private function sanitizeCsvCell(mixed $value): string
-    {
-        $str = (string) $value;
-
-        if ($str !== '' && in_array($str[0], ['=', '+', '-', '@'], true)) {
-            return "'".$str;
-        }
-
-        return $str;
     }
 }

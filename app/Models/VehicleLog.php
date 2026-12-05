@@ -19,6 +19,9 @@ class VehicleLog extends Model
         'odometer_start',
         'odometer_end',
         'distance_km',
+        'fuel_cost',
+        'toll_cost',
+        'other_cost',
         'fuel_level',
         'condition_status',
         'notes',
@@ -36,8 +39,26 @@ class VehicleLog extends Model
             'odometer_start' => 'integer',
             'odometer_end' => 'integer',
             'distance_km' => 'integer',
+            'fuel_cost' => 'float',
+            'toll_cost' => 'float',
+            'other_cost' => 'float',
             'logged_at' => 'datetime',
         ];
+    }
+
+    /**
+     * Menghitung total biaya operasional langsung (BBM + tol + lain-lain) pada log ini.
+     *
+     * @return float
+     */
+    public function totalOperationalCost(): float
+    {
+        return round(
+            (float) ($this->fuel_cost ?? 0)
+            + (float) ($this->toll_cost ?? 0)
+            + (float) ($this->other_cost ?? 0),
+            2
+        );
     }
 
     /**
@@ -61,7 +82,7 @@ class VehicleLog extends Model
     }
 
     /**
-     * Pengguna/Admin yang mencatat log.
+     * Pengguna/Admin/Driver yang mencatat log.
      *
      * @return BelongsTo<User, $this>
      */
