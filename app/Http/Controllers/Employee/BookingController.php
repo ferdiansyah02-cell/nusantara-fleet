@@ -35,13 +35,20 @@ class BookingController extends Controller
         $availableDrivers = collect();
         $requiresHeadApproval = false;
         $availabilityError = null;
-        $startTime = $request->query('start_time');
-        $endTime = $request->query('end_time');
+        $rawStart = $request->query('start_time');
+        $rawEnd = $request->query('end_time');
+        $startTime = is_string($rawStart) ? trim($rawStart) : null;
+        $endTime = is_string($rawEnd) ? trim($rawEnd) : null;
+        $startTimeInput = $startTime;
+        $endTimeInput = $endTime;
 
         if ($startTime && $endTime) {
             try {
                 $parsedStart = Carbon::parse($startTime);
                 $parsedEnd = Carbon::parse($endTime);
+                $startTimeInput = $parsedStart->format('Y-m-d\TH:i');
+                $endTimeInput = $parsedEnd->format('Y-m-d\TH:i');
+
                 $availableVehicles = $this->bookingService->getAvailableVehicles(
                     $parsedStart,
                     $parsedEnd,
@@ -58,6 +65,8 @@ class BookingController extends Controller
                 );
             } catch (BookingDomainException $e) {
                 $availabilityError = $e->getMessage();
+            } catch (\Throwable) {
+                $availabilityError = 'Format tanggal dan jam pencarian tidak valid.';
             }
         }
 
@@ -98,6 +107,8 @@ class BookingController extends Controller
             'availabilityError' => $availabilityError,
             'startTime' => $startTime,
             'endTime' => $endTime,
+            'startTimeInput' => $startTimeInput,
+            'endTimeInput' => $endTimeInput,
             'myBookings' => $myBookings,
             'bookingStats' => $bookingStats,
         ]);
