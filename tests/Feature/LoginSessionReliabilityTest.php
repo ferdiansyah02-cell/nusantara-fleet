@@ -71,4 +71,39 @@ class LoginSessionReliabilityTest extends TestCase
         $response->assertRedirect(route('login'));
         $response->assertSessionHasErrors('email');
     }
+
+    #[Test]
+    public function schema_auto_upgrade_service_enables_all_v2_demo_accounts_and_dashboards(): void
+    {
+        $ops = Division::create(['code' => 'OPS', 'name' => 'Operasional & Logistik']);
+        $legacyAdmin = User::create([
+            'division_id' => $ops->id,
+            'employee_code' => 'ADM-001',
+            'name' => 'Budi Santoso',
+            'email' => 'admin@nusantaralogistik.co.id',
+            'password' => 'password123',
+            'role' => User::ROLE_ADMIN,
+            'is_active' => true,
+        ]);
+
+        app(\App\Services\SchemaAutoUpgradeService::class)->ensureUpgraded();
+
+        $this->assertSame(5, Branch::query()->count());
+        $this->assertNotNull($legacyAdmin->fresh()->branch_id);
+
+        foreach ([
+            'superadmin@nusantaralogistik.co.id' => route('admin.dashboard'),
+            'admin@nusantaralogistik.co.id' => route('admin.dashboard'),
+            'kadiv.ops@nusantaralogistik.co.id' => route('division-head.approvals.index'),
+            'driver.jkt@nusantaralogistik.co.id' => route('driver.trips.index'),
+        ] as $email => $expectedRoute) {
+            $this->post(route('login.attempt'), [
+                'email' => $email,
+                'password' => 'password123',
+            ])->assertRedirect($expectedRoute);
+
+            $this->get($expectedRoute)->assertOk();
+            $this->post(route('logout'));
+        }
+    }
 }
