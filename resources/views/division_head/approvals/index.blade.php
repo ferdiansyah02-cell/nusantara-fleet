@@ -5,155 +5,193 @@
 @section('content')
 @php
     $user = auth()->user();
+    $pendingCount = $pendingQueue->count();
     $approvedHistoryCount = $decisionHistory->where('decision', 'approved')->count();
     $rejectedHistoryCount = $decisionHistory->where('decision', 'rejected')->count();
 @endphp
 
-<!-- Header Banner -->
-<section class="bg-gradient-to-r from-slate-900 via-amber-950 to-slate-900 rounded-2xl p-6 text-white shadow-sm">
-    <div class="flex flex-col md:flex-row md:items-center justify-between gap-5">
-        <div class="space-y-1">
-            <span class="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-300 uppercase tracking-wider">
-                <i data-lucide="shield-check" class="w-3.5 h-3.5"></i>
-                Persetujuan Tahap 1 &bull; {{ $user->division->name ?? 'Divisi' }}
-                @if($user->branch)
-                    &bull; {{ $user->branch->name }}
-                @endif
-            </span>
-            <h1 class="text-2xl font-bold tracking-tight">Antrean Persetujuan Kepala Divisi</h1>
-            <p class="text-sm text-slate-300">
-                Verifikasi peminjaman berdurasi &gt; 6 jam atau perjalanan dinas lintas hari sebelum diteruskan ke Admin Armada.
-            </p>
+<!-- Page Header -->
+<div class="page-head">
+    <div>
+        <div class="page-head__eyebrow">
+            <i data-lucide="shield-check" class="ic ic-xs text-amber"></i>
+            <span>Persetujuan Tahap 1</span>
+            <span>&bull;</span>
+            <span>{{ $user->division->name ?? 'Divisi' }}</span>
+            @if($user->branch)
+                <span>&bull;</span>
+                <span>{{ $user->branch->name }}</span>
+            @endif
         </div>
-        <div class="grid grid-cols-3 gap-3 shrink-0">
-            <div class="bg-white/10 border border-white/10 rounded-xl px-4 py-3 text-center">
-                <p class="text-xl font-extrabold text-amber-300">{{ $pendingQueue->count() }}</p>
-                <p class="text-[11px] text-slate-300">Menunggu</p>
-            </div>
-            <div class="bg-white/10 border border-white/10 rounded-xl px-4 py-3 text-center">
-                <p class="text-xl font-extrabold text-emerald-300">{{ $approvedHistoryCount }}</p>
-                <p class="text-[11px] text-slate-300">Disetujui</p>
-            </div>
-            <div class="bg-white/10 border border-white/10 rounded-xl px-4 py-3 text-center">
-                <p class="text-xl font-extrabold text-rose-300">{{ $rejectedHistoryCount }}</p>
-                <p class="text-[11px] text-slate-300">Ditolak</p>
-            </div>
+        <h1 class="page-title">Antrean Persetujuan Kepala Divisi</h1>
+        <p class="page-sub">
+            Verifikasi peminjaman berdurasi &gt; 6 jam atau perjalanan dinas lintas hari sebelum diteruskan ke Admin Armada.
+        </p>
+    </div>
+</div>
+
+<!-- KPI Summary Strip -->
+<section class="kpi-grid kpi-grid--3">
+    <div class="kpi">
+        <div>
+            <p class="kpi__label">Menunggu Persetujuan</p>
+            <p class="kpi__value {{ $pendingCount > 0 ? 'text-amber' : '' }}">{{ $pendingCount }}</p>
+            <p class="kpi__meta">Perlu keputusan tahap 1</p>
         </div>
+        <span class="kpi__icon tone-amber"><i data-lucide="clock" class="ic"></i></span>
+    </div>
+    <div class="kpi">
+        <div>
+            <p class="kpi__label">Disetujui (Riwayat)</p>
+            <p class="kpi__value text-green">{{ $approvedHistoryCount }}</p>
+            <p class="kpi__meta">Diteruskan ke Admin Armada</p>
+        </div>
+        <span class="kpi__icon tone-green"><i data-lucide="check-circle-2" class="ic"></i></span>
+    </div>
+    <div class="kpi">
+        <div>
+            <p class="kpi__label">Ditolak (Riwayat)</p>
+            <p class="kpi__value text-red">{{ $rejectedHistoryCount }}</p>
+            <p class="kpi__meta">30 keputusan terbaru</p>
+        </div>
+        <span class="kpi__icon tone-red"><i data-lucide="x-circle" class="ic"></i></span>
     </div>
 </section>
 
 <!-- Pending Stage 1 Queue -->
-<section class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-    <div class="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
-        <div class="flex items-center gap-2.5">
-            <i data-lucide="clock" class="w-5 h-5 text-amber-600"></i>
-            <h2 class="text-base font-bold text-slate-900">Antrean Menunggu Persetujuan Tahap 1 ({{ $pendingQueue->count() }})</h2>
+<section class="card">
+    <div class="card__head">
+        <div>
+            <h2 class="card__title">
+                <i data-lucide="clipboard-list" class="ic ic-sm text-amber"></i>
+                Antrean Menunggu Keputusan
+                <span class="count-pill {{ $pendingCount > 0 ? 'count-pill--amber' : '' }}">{{ $pendingCount }}</span>
+            </h2>
+            <p class="card__sub">Pengajuan yang disetujui otomatis masuk antrean final Admin Armada.</p>
         </div>
+        @if($pendingCount > 0)
+        <div class="search">
+            <i data-lucide="search" class="ic ic-xs"></i>
+            <input type="search" class="input" placeholder="Cari pemohon, plat, tujuan..." data-search-table="kadivQueueTable" aria-label="Cari antrean">
+        </div>
+        @endif
     </div>
 
-    <div class="overflow-x-auto">
-        <table class="w-full text-sm text-left min-w-[820px]">
-            <thead class="bg-slate-50 text-slate-500 text-xs uppercase border-b border-slate-200">
+    <div class="table-wrap">
+        <table class="table table--stack" id="kadivQueueTable">
+            <thead>
                 <tr>
-                    <th class="px-6 py-3.5 font-semibold">Kode</th>
-                    <th class="px-6 py-3.5 font-semibold">Pemohon</th>
-                    <th class="px-6 py-3.5 font-semibold">Kendaraan &amp; Pengemudi</th>
-                    <th class="px-6 py-3.5 font-semibold">Jadwal &amp; Durasi</th>
-                    <th class="px-6 py-3.5 font-semibold">Tujuan &amp; Keperluan</th>
-                    <th class="px-6 py-3.5 font-semibold text-right">Keputusan Kadiv</th>
+                    <th>Kode</th>
+                    <th>Pemohon</th>
+                    <th>Kendaraan &amp; Pengemudi</th>
+                    <th>Jadwal &amp; Durasi</th>
+                    <th>Tujuan &amp; Keperluan</th>
+                    <th class="actions">Keputusan</th>
                 </tr>
             </thead>
-            <tbody class="divide-y divide-slate-100">
+            <tbody>
                 @forelse($pendingQueue as $booking)
                 @php
                     $durationHours = round($booking->start_time->diffInMinutes($booking->end_time) / 60, 1);
+                    $isCrossDay = !$booking->start_time->isSameDay($booking->end_time);
                 @endphp
-                <tr class="hover:bg-slate-50/80">
-                    <td class="px-6 py-4 font-mono text-xs font-bold text-slate-900">{{ $booking->booking_code }}</td>
-                    <td class="px-6 py-4">
-                        <span class="font-semibold text-xs text-slate-900">{{ $booking->user->name }}</span>
-                        <span class="block text-[11px] text-slate-500">{{ $booking->user->employee_code }}</span>
+                <tr data-row="1">
+                    <td data-label="Kode">
+                        <span class="mono strong">{{ $booking->booking_code }}</span>
                     </td>
-                    <td class="px-6 py-4">
-                        <span class="font-mono text-xs font-bold text-slate-900">{{ $booking->vehicle->plate_number }}</span>
-                        <span class="block text-xs text-slate-500">{{ $booking->vehicle->name }}</span>
-                        <span class="block text-[11px] text-blue-600">Pengemudi: {{ $booking->driver_name }}</span>
+                    <td data-label="Pemohon">
+                        <span class="cell-main xs">{{ $booking->user->name }}</span>
+                        <span class="cell-sub">{{ $booking->user->employee_code }}</span>
                     </td>
-                    <td class="px-6 py-4 text-xs">
-                        <span class="font-medium text-slate-800">{{ $booking->start_time->format('d M Y H:i') }}</span>
-                        <span class="block text-slate-500">s.d. {{ $booking->end_time->format('d M Y H:i') }}</span>
-                        <span class="inline-block mt-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800">
-                            {{ $durationHours }} jam {{ !$booking->start_time->isSameDay($booking->end_time) ? '(Lintas Hari)' : '' }}
+                    <td data-label="Kendaraan">
+                        <span class="plate">{{ $booking->vehicle->plate_number }}</span>
+                        <span class="cell-sub">{{ $booking->vehicle->name }}</span>
+                        <span class="cell-sub text-blue">Pengemudi: {{ $booking->driver_name }}</span>
+                    </td>
+                    <td data-label="Jadwal">
+                        <span class="cell-main xs">{{ $booking->start_time->format('d M Y, H:i') }}</span>
+                        <span class="cell-sub">s.d. {{ $booking->end_time->format('d M Y, H:i') }}</span>
+                        <span class="badge badge-plain badge-amber mt-4">
+                            {{ $durationHours }} jam{{ $isCrossDay ? ' · Lintas Hari' : '' }}
                         </span>
                     </td>
-                    <td class="px-6 py-4 text-xs">
-                        <span class="font-semibold text-slate-800">{{ $booking->destination }}</span>
-                        <span class="block text-slate-500">{{ $booking->purpose }}</span>
+                    <td data-label="Tujuan">
+                        <span class="cell-main xs">{{ $booking->destination }}</span>
+                        <span class="cell-sub max-w-xs">{{ $booking->purpose }}</span>
                     </td>
-                    <td class="px-6 py-4 text-right">
-                        <div class="inline-flex items-center gap-2">
-                            <form method="POST" action="{{ route('division-head.approvals.approve', $booking) }}" class="inline-flex items-center gap-1.5">
+                    <td class="actions" data-label="Keputusan">
+                        <div class="inline-actions">
+                            <form method="POST" action="{{ route('division-head.approvals.approve', $booking) }}" class="inline-actions">
                                 @csrf
                                 @method('PATCH')
                                 <input type="text" name="notes" placeholder="Catatan opsional..."
-                                       class="w-36 border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs">
-                                <button type="submit"
-                                        class="inline-flex items-center gap-1 bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1.5 rounded-lg text-xs font-semibold">
-                                    <i data-lucide="check" class="w-3.5 h-3.5"></i> Setujui
+                                       class="input input-sm hide-mobile" style="width:150px">
+                                <button type="submit" class="btn btn-success btn-sm">
+                                    <i data-lucide="check" class="ic ic-xs"></i>
+                                    Setujui
                                 </button>
                             </form>
                             <button type="button"
                                     onclick="openHeadRejectModal('{{ route('division-head.approvals.reject', $booking) }}', '{{ $booking->booking_code }}', '{{ addslashes($booking->destination) }}')"
-                                    class="inline-flex items-center gap-1 bg-rose-50 hover:bg-rose-600 text-rose-700 hover:text-white border border-rose-200 px-3 py-1.5 rounded-lg text-xs font-semibold">
-                                <i data-lucide="x" class="w-3.5 h-3.5"></i> Tolak
+                                    class="btn btn-danger-soft btn-sm">
+                                <i data-lucide="x" class="ic ic-xs"></i>
+                                Tolak
                             </button>
                         </div>
                     </td>
                 </tr>
                 @empty
-                <tr>
-                    <td colspan="6" class="px-6 py-10 text-center text-slate-500 text-sm">
-                        Tidak ada pengajuan yang menunggu persetujuan Kepala Divisi saat ini.
-                    </td>
+                <tr class="empty-row">
+                    <td colspan="6">Tidak ada pengajuan yang menunggu persetujuan Kepala Divisi saat ini.</td>
                 </tr>
                 @endforelse
+                <tr class="empty-row" data-filter-empty hidden>
+                    <td colspan="6">Tidak ada pengajuan yang cocok dengan pencarian.</td>
+                </tr>
             </tbody>
         </table>
     </div>
 </section>
 
 <!-- Decision Audit History -->
-<section class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-    <div class="px-6 py-4 border-b border-slate-100">
-        <h2 class="text-base font-bold text-slate-900">Riwayat Keputusan Persetujuan Divisi</h2>
+<section class="card">
+    <div class="card__head">
+        <div>
+            <h2 class="card__title">
+                <i data-lucide="history" class="ic ic-sm muted"></i>
+                Riwayat Keputusan Persetujuan Divisi
+            </h2>
+            <p class="card__sub">Jejak audit 30 keputusan terbaru pada divisi Anda</p>
+        </div>
     </div>
-    <div class="overflow-x-auto">
-        <table class="w-full text-sm text-left min-w-[680px]">
-            <thead class="bg-slate-50 text-slate-500 text-xs uppercase border-b border-slate-200">
+
+    <div class="table-wrap">
+        <table class="table table--stack">
+            <thead>
                 <tr>
-                    <th class="px-6 py-3">Waktu Keputusan</th>
-                    <th class="px-6 py-3">Kode Booking</th>
-                    <th class="px-6 py-3">Pemohon</th>
-                    <th class="px-6 py-3">Keputusan</th>
-                    <th class="px-6 py-3">Catatan</th>
+                    <th>Waktu Keputusan</th>
+                    <th>Kode Booking</th>
+                    <th>Pemohon</th>
+                    <th>Keputusan</th>
+                    <th>Catatan</th>
                 </tr>
             </thead>
-            <tbody class="divide-y divide-slate-100">
+            <tbody>
                 @forelse($decisionHistory as $item)
                 <tr>
-                    <td class="px-6 py-3 text-xs text-slate-600">{{ $item->decided_at?->format('d M Y, H:i') }}</td>
-                    <td class="px-6 py-3 font-mono text-xs font-semibold">{{ $item->booking?->booking_code }}</td>
-                    <td class="px-6 py-3 text-xs font-medium text-slate-800">{{ $item->booking?->user?->name }}</td>
-                    <td class="px-6 py-3">
-                        <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold uppercase {{ $item->decision === 'approved' ? 'bg-emerald-50 text-emerald-700' : 'bg-rose-50 text-rose-700' }}">
-                            {{ $item->decision }}
+                    <td data-label="Waktu" class="xs muted nowrap">{{ $item->decided_at?->format('d M Y, H:i') }}</td>
+                    <td data-label="Kode" class="mono strong">{{ $item->booking?->booking_code }}</td>
+                    <td data-label="Pemohon" class="cell-main xs">{{ $item->booking?->user?->name }}</td>
+                    <td data-label="Keputusan">
+                        <span class="badge {{ $item->decision === 'approved' ? 'badge-green' : 'badge-red' }}">
+                            {{ $item->decision === 'approved' ? 'Disetujui' : 'Ditolak' }}
                         </span>
                     </td>
-                    <td class="px-6 py-3 text-xs text-slate-600">{{ $item->notes ?: '—' }}</td>
+                    <td data-label="Catatan" class="xs muted">{{ $item->notes ?: '—' }}</td>
                 </tr>
                 @empty
-                <tr>
-                    <td colspan="5" class="px-6 py-8 text-center text-slate-400 text-xs">Belum ada riwayat keputusan.</td>
+                <tr class="empty-row">
+                    <td colspan="5">Belum ada riwayat keputusan persetujuan.</td>
                 </tr>
                 @endforelse
             </tbody>
@@ -162,27 +200,31 @@
 </section>
 
 <!-- Reject Modal -->
-<div id="headRejectModal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
-    <div class="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl space-y-4">
-        <div class="flex items-center justify-between">
-            <h3 class="text-lg font-bold text-slate-900">Tolak Pengajuan (Tahap 1)</h3>
-            <button type="button" onclick="document.getElementById('headRejectModal').classList.add('hidden')" class="text-slate-400 hover:text-slate-600">
-                <i data-lucide="x" class="w-5 h-5"></i>
+<div id="headRejectModal" class="modal" aria-hidden="true" role="dialog" aria-modal="true" aria-labelledby="headRejectTitle">
+    <div class="modal__panel">
+        <div class="modal__head">
+            <div>
+                <h3 id="headRejectTitle" class="modal__title">Tolak Pengajuan (Tahap 1)</h3>
+                <p id="headRejectInfo" class="modal__sub"></p>
+            </div>
+            <button type="button" class="btn btn-ghost btn-xs" data-modal-close aria-label="Tutup">
+                <i data-lucide="x" class="ic"></i>
             </button>
         </div>
-        <p id="headRejectInfo" class="text-xs text-slate-500"></p>
-        <form id="headRejectForm" method="POST" action="" class="space-y-4">
+        <form id="headRejectForm" method="POST" action="">
             @csrf
             @method('PATCH')
-            <div>
-                <label class="block text-xs font-semibold text-slate-700 mb-1.5">Alasan Penolakan (Wajib)</label>
-                <textarea name="rejection_reason" rows="3" required
-                          placeholder="Tuliskan alasan penolakan Kepala Divisi..."
-                          class="w-full border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm focus:ring-2 focus:ring-rose-500 focus:outline-none"></textarea>
+            <div class="modal__body">
+                <div class="field">
+                    <label for="headRejectReason" class="label">Alasan Penolakan (Wajib)</label>
+                    <textarea id="headRejectReason" name="rejection_reason" rows="3" required
+                              placeholder="Tuliskan alasan penolakan Kepala Divisi..."
+                              class="textarea"></textarea>
+                </div>
             </div>
-            <div class="flex justify-end gap-2">
-                <button type="button" onclick="document.getElementById('headRejectModal').classList.add('hidden')" class="px-4 py-2 rounded-xl border border-slate-300 text-sm font-medium text-slate-700">Batal</button>
-                <button type="submit" class="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-sm font-semibold">Konfirmasi Tolak</button>
+            <div class="modal__foot">
+                <button type="button" class="btn btn-secondary" data-modal-close>Batal</button>
+                <button type="submit" class="btn btn-danger">Konfirmasi Tolak</button>
             </div>
         </form>
     </div>
@@ -193,8 +235,8 @@
 <script>
     function openHeadRejectModal(actionUrl, code, destination) {
         document.getElementById('headRejectForm').action = actionUrl;
-        document.getElementById('headRejectInfo').textContent = `${code} — Tujuan: ${destination}`;
-        document.getElementById('headRejectModal').classList.remove('hidden');
+        document.getElementById('headRejectInfo').textContent = code + ' — Tujuan: ' + destination;
+        window.NF.openModal('headRejectModal');
     }
 </script>
 @endpush

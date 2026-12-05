@@ -2,342 +2,354 @@
 
 @section('title', 'Dashboard Administrator Armada')
 
-@push('head')
-<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
-@endpush
-
 @section('content')
 @php
     $currentUser       = auth()->user();
     $totalVehicles     = $vehicles->count();
     $availableVehicles = $vehicles->where('status', 'available')->count();
-    $actionablePending = $bookings->whereIn('status', ['pending', 'pending_admin_approval'])->count();
-    $headPending       = $bookings->where('status', 'pending_head_approval')->count();
-    $approvedBookings  = $bookings->where('status', 'approved')->count();
+    $actionablePending = $bookingStats['actionable_pending'] ?? 0;
+    $headPending       = $bookingStats['head_pending'] ?? 0;
+    $approvedBookings  = $bookingStats['approved'] ?? 0;
+    $totalBookings     = $bookingStats['total'] ?? $bookings->count();
     $avgUtilization    = $utilizationReport->count() > 0
         ? round($utilizationReport->avg('utilization_percent'), 2)
         : 0;
     $alertCount        = $maintenanceAlerts->count();
+    $activeBranchName  = $selectedBranchId
+        ? ($branches->firstWhere('id', $selectedBranchId)?->name ?? 'Cabang')
+        : 'Semua Cabang';
 @endphp
 
-<!-- Top Header, Branch Scoping & Period Filter -->
-<div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+<!-- Top Header, Branch Scope & Period Filter -->
+<div class="page-head">
     <div>
-        <div class="flex flex-wrap items-center gap-2">
-            <h1 class="text-2xl font-extrabold text-slate-900 tracking-tight">Dashboard Administrator Armada</h1>
+        <div class="page-head__eyebrow">
             @if($currentUser->isSuperAdmin())
-                <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold uppercase bg-indigo-100 text-indigo-700">
-                    Super Admin &bull; {{ $selectedBranchId ? ($branches->firstWhere('id', $selectedBranchId)?->name ?? 'Cabang') : 'Semua Cabang' }}
-                </span>
+                <span class="badge badge-plain badge-indigo">Super Admin &bull; {{ $activeBranchName }}</span>
             @elseif($currentUser->branch)
-                <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold uppercase bg-emerald-100 text-emerald-700">
-                    {{ $currentUser->branch->code }} — {{ $currentUser->branch->name }}
-                </span>
+                <span class="badge badge-plain badge-green">{{ $currentUser->branch->code }} &mdash; {{ $currentUser->branch->name }}</span>
             @endif
         </div>
-        <p class="text-sm text-slate-500 mt-0.5">
+        <h1 class="page-title">Dashboard Administrator Armada</h1>
+        <p class="page-sub">
             Monitoring persetujuan berjenjang, perawatan preventif odometer, Cost per KM, utilisasi, dan master armada.
         </p>
     </div>
 
-    <form method="GET" action="{{ route('admin.dashboard') }}" class="flex flex-wrap items-center gap-2">
-        @if($currentUser->isSuperAdmin())
-            <select name="branch_id"
-                    class="bg-white border border-slate-300 rounded-xl px-3.5 py-2 text-sm font-medium text-slate-700 focus:ring-2 focus:ring-blue-500 focus:outline-none">
-                <option value="">Semua Cabang (Nasional)</option>
-                @foreach($branches as $branch)
-                    <option value="{{ $branch->id }}" @selected($selectedBranchId === $branch->id)>
-                        {{ $branch->code }} — {{ $branch->name }}
-                    </option>
-                @endforeach
-            </select>
-        @endif
+    <div class="page-actions">
+        <form method="GET" action="{{ route('admin.dashboard') }}" class="row wrap">
+            @if($currentUser->isSuperAdmin())
+                <select name="branch_id" class="select select-sm" style="width:auto;min-width:190px" aria-label="Filter cabang">
+                    <option value="">Semua Cabang (Nasional)</option>
+                    @foreach($branches as $branch)
+                        <option value="{{ $branch->id }}" @selected($selectedBranchId === $branch->id)>
+                            {{ $branch->code }} — {{ $branch->name }}
+                        </option>
+                    @endforeach
+                </select>
+            @endif
 
-        <input type="month" name="month" value="{{ $selectedMonth }}"
-               class="bg-white border border-slate-300 rounded-xl px-3.5 py-2 text-sm font-medium text-slate-700 focus:ring-2 focus:ring-blue-500 focus:outline-none">
-        <button type="submit"
-                class="inline-flex items-center gap-1.5 bg-slate-900 hover:bg-slate-800 text-white px-4 py-2 rounded-xl text-sm font-semibold transition-colors">
-            <i data-lucide="filter" class="w-4 h-4"></i>
-            Filter
-        </button>
-        <a href="{{ route('admin.reports.export', array_filter(['month' => $selectedMonth, 'branch_id' => $selectedBranchId])) }}"
-           class="inline-flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded-xl text-sm font-semibold shadow-sm transition-colors">
-            <i data-lucide="download" class="w-4 h-4"></i>
-            Ekspor CSV
-        </a>
-    </form>
+            <input type="month" name="month" value="{{ $selectedMonth }}" class="input input-sm" style="width:auto" aria-label="Pilih bulan">
+
+            <button type="submit" class="btn btn-dark btn-sm">
+                <i data-lucide="filter" class="ic ic-xs"></i>
+                Filter
+            </button>
+
+            <a href="{{ route('admin.reports.export', array_filter(['month' => $selectedMonth, 'branch_id' => $selectedBranchId])) }}"
+               data-no-progress
+               data-no-prefetch
+               class="btn btn-success btn-sm">
+                <i data-lucide="download" class="ic ic-xs"></i>
+                Ekspor CSV
+            </a>
+        </form>
+    </div>
 </div>
 
 <!-- 4 Executive KPI Cards -->
-<section class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-    <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm flex items-start justify-between">
+<section class="kpi-grid">
+    <div class="kpi">
         <div>
-            <p class="text-xs font-semibold text-slate-500 uppercase tracking-wider">Total Armada</p>
-            <p class="text-3xl font-extrabold text-slate-900 mt-1">{{ $totalVehicles }}</p>
-            <p class="text-xs font-medium text-emerald-600 mt-1">{{ $availableVehicles }} unit siap operasi</p>
+            <p class="kpi__label">Total Armada</p>
+            <p class="kpi__value">{{ $totalVehicles }}</p>
+            <p class="kpi__meta text-green">{{ $availableVehicles }} unit siap operasi</p>
         </div>
-        <div class="w-11 h-11 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center">
-            <i data-lucide="car" class="w-5 h-5"></i>
-        </div>
+        <span class="kpi__icon tone-blue"><i data-lucide="car" class="ic"></i></span>
     </div>
 
-    <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm flex items-start justify-between">
+    <div class="kpi">
         <div>
-            <p class="text-xs font-semibold text-slate-500 uppercase tracking-wider">Perlu Persetujuan Admin</p>
-            <p class="text-3xl font-extrabold {{ $actionablePending > 0 ? 'text-amber-600' : 'text-slate-900' }} mt-1">{{ $actionablePending }}</p>
-            <p class="text-xs text-slate-500 mt-1">{{ $headPending }} menunggu Kadiv</p>
+            <p class="kpi__label">Perlu Persetujuan Admin</p>
+            <p class="kpi__value {{ $actionablePending > 0 ? 'text-amber' : '' }}">{{ $actionablePending }}</p>
+            <p class="kpi__meta">{{ $headPending }} menunggu Kadiv</p>
         </div>
-        <div class="w-11 h-11 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center">
-            <i data-lucide="clock" class="w-5 h-5"></i>
-        </div>
+        <span class="kpi__icon tone-amber"><i data-lucide="clock" class="ic"></i></span>
     </div>
 
-    <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm flex items-start justify-between">
+    <div class="kpi">
         <div>
-            <p class="text-xs font-semibold text-slate-500 uppercase tracking-wider">Peringatan Servis &amp; Dokumen</p>
-            <p class="text-3xl font-extrabold {{ $alertCount > 0 ? 'text-rose-600' : 'text-emerald-600' }} mt-1">{{ $alertCount }}</p>
-            <p class="text-xs text-slate-500 mt-1">{{ $approvedBookings }} unit sedang bertugas</p>
+            <p class="kpi__label">Peringatan Servis &amp; Dokumen</p>
+            <p class="kpi__value {{ $alertCount > 0 ? 'text-red' : 'text-green' }}">{{ $alertCount }}</p>
+            <p class="kpi__meta">{{ $approvedBookings }} unit sedang bertugas</p>
         </div>
-        <div class="w-11 h-11 rounded-xl {{ $alertCount > 0 ? 'bg-rose-50 text-rose-600' : 'bg-emerald-50 text-emerald-600' }} flex items-center justify-center">
-            <i data-lucide="wrench" class="w-5 h-5"></i>
-        </div>
+        <span class="kpi__icon {{ $alertCount > 0 ? 'tone-red' : 'tone-green' }}"><i data-lucide="wrench" class="ic"></i></span>
     </div>
 
-    <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm flex items-start justify-between">
+    <div class="kpi">
         <div>
-            <p class="text-xs font-semibold text-slate-500 uppercase tracking-wider">Utilisasi ({{ $selectedMonth }})</p>
-            <p class="text-3xl font-extrabold text-slate-900 mt-1">{{ $avgUtilization }}%</p>
-            <p class="text-xs text-slate-500 mt-1">Rata-rata dari 220 jam/unit</p>
+            <p class="kpi__label">Utilisasi ({{ $selectedMonth }})</p>
+            <p class="kpi__value">{{ $avgUtilization }}%</p>
+            <p class="kpi__meta">Rata-rata dari 220 jam/unit</p>
         </div>
-        <div class="w-11 h-11 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
-            <i data-lucide="trending-up" class="w-5 h-5"></i>
-        </div>
+        <span class="kpi__icon tone-green"><i data-lucide="trending-up" class="ic"></i></span>
     </div>
 </section>
 
-<!-- Preventive Maintenance & Document Expiry Alert Panel -->
+<!-- Collapsible Preventive Maintenance & Document Expiry Alert Panel -->
 @if($maintenanceAlerts->isNotEmpty())
-<section class="bg-amber-50/70 border border-amber-200 rounded-2xl p-5 shadow-sm space-y-3">
-    <div class="flex flex-wrap items-center justify-between gap-2">
-        <div class="flex items-center gap-2.5">
-            <div class="w-9 h-9 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center">
-                <i data-lucide="shield-alert" class="w-5 h-5"></i>
-            </div>
+<section id="adminAlertsPanel" class="alert-panel" data-collapsible>
+    <div class="alert-panel__head" data-collapse-toggle>
+        <div class="row gap-12">
+            <span class="kpi__icon tone-amber"><i data-lucide="shield-alert" class="ic"></i></span>
             <div>
-                <h2 class="text-sm font-bold text-slate-900">Peringatan Perawatan &amp; Dokumen Armada ({{ $maintenanceAlerts->count() }} Unit)</h2>
-                <p class="text-xs text-slate-600">Unit melewati interval servis odometer atau masa berlaku STNK / KIR / Asuransi &le; 30 hari.</p>
+                <h2 class="sm bold">Peringatan Perawatan &amp; Dokumen Armada ({{ $alertCount }} Unit)</h2>
+                <p class="xs muted">Unit melewati interval servis odometer atau masa berlaku STNK / KIR / Asuransi &le; 30 hari.</p>
             </div>
         </div>
+        <i data-lucide="chevron-down" class="ic muted chev"></i>
     </div>
 
-    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-        @foreach($maintenanceAlerts as $alert)
-        <div class="bg-white rounded-xl border {{ $alert['severity'] === 'critical' ? 'border-rose-200' : 'border-amber-200' }} p-3.5 flex flex-col justify-between gap-2.5">
-            <div class="space-y-1.5">
-                <div class="flex items-center justify-between gap-2">
-                    <span class="font-mono text-xs font-bold px-2 py-0.5 rounded bg-slate-900 text-white">{{ $alert['plate_number'] }}</span>
-                    <span class="text-[11px] font-semibold text-slate-500">{{ $alert['branch_code'] }} &bull; {{ $alert['vehicle_name'] }}</span>
+    <div class="alert-panel__body">
+        <div class="grid-cards">
+            @foreach($maintenanceAlerts as $alert)
+            <div class="alert-card {{ $alert['severity'] === 'critical' ? 'is-critical' : '' }}">
+                <div class="row between">
+                    <span class="plate">{{ $alert['plate_number'] }}</span>
+                    <span class="xs muted">{{ $alert['branch_code'] }} &bull; {{ $alert['vehicle_name'] }}</span>
                 </div>
 
-                @if($alert['is_service_due'])
-                    <p class="text-xs font-semibold text-rose-700">
-                        Servis Jatuh Tempo: +{{ number_format($alert['km_since_service']) }} km sejak servis terakhir (interval {{ number_format($alert['service_interval_km']) }} km)
-                    </p>
-                @endif
+                <div class="stack-sm">
+                    @if($alert['is_service_due'])
+                        <p class="xs strong text-red">
+                            Servis Jatuh Tempo: +{{ number_format($alert['km_since_service']) }} km (interval {{ number_format($alert['service_interval_km']) }} km)
+                        </p>
+                    @endif
 
-                @foreach($alert['expiring_documents'] as $doc)
-                    <p class="text-xs {{ $doc['is_expired'] ? 'text-rose-700 font-semibold' : 'text-amber-700 font-medium' }}">
-                        {{ $doc['document'] }}: {{ $doc['expiry_date'] }}
-                        ({{ $doc['is_expired'] ? 'Kedaluwarsa '.abs($doc['days_remaining']).' hari lalu' : $doc['days_remaining'].' hari lagi' }})
-                    </p>
-                @endforeach
-            </div>
+                    @foreach($alert['expiring_documents'] as $doc)
+                        <p class="xs {{ $doc['is_expired'] ? 'strong text-red' : 'text-amber' }}">
+                            {{ $doc['document'] }}: {{ $doc['expiry_date'] }}
+                            ({{ $doc['is_expired'] ? 'Kedaluwarsa '.abs($doc['days_remaining']).' hari lalu' : $doc['days_remaining'].' hari lagi' }})
+                        </p>
+                    @endforeach
+                </div>
 
-            <div class="flex justify-end">
-                <button type="button"
-                        onclick="openMaintenanceModal('{{ route('admin.vehicles.maintenance.store', $alert['vehicle_id']) }}', '{{ $alert['plate_number'] }}', {{ $alert['current_odometer'] }})"
-                        class="inline-flex items-center gap-1 text-xs font-semibold bg-slate-900 hover:bg-blue-700 text-white px-3 py-1.5 rounded-lg transition">
-                    <i data-lucide="wrench" class="w-3.5 h-3.5"></i> Catat Servis
-                </button>
+                <div class="row end mt-4">
+                    <button type="button"
+                            onclick="openMaintenanceModal('{{ route('admin.vehicles.maintenance.store', $alert['vehicle_id']) }}', '{{ $alert['plate_number'] }}', {{ $alert['current_odometer'] }})"
+                            class="btn btn-dark btn-xs">
+                        <i data-lucide="wrench" class="ic ic-xs"></i>
+                        Catat Servis
+                    </button>
+                </div>
             </div>
+            @endforeach
         </div>
-        @endforeach
     </div>
 </section>
 @endif
 
-<!-- Section Tabs -->
-<div class="border-b border-slate-200 flex flex-wrap gap-2">
-    <button type="button" onclick="switchAdminTab('bookings', this)"
-            class="admin-tab-btn inline-flex items-center gap-2 px-4 py-2.5 text-sm font-semibold border-b-2 border-blue-600 text-blue-600">
-        <i data-lucide="clipboard-check" class="w-4 h-4"></i>
-        Persetujuan &amp; Pengembalian
+<!-- Section Navigation Tabs -->
+<div class="tabs" role="tablist" data-tab-group="admin">
+    <button type="button" role="tab" aria-selected="true" data-tab="bookings" class="tab is-active">
+        <i data-lucide="clipboard-check" class="ic ic-sm"></i>
+        <span>Persetujuan &amp; Pengembalian</span>
         @if($actionablePending > 0)
-            <span class="px-2 py-0.5 text-[11px] rounded-full bg-amber-100 text-amber-800">{{ $actionablePending }}</span>
+            <span class="count-pill count-pill--amber">{{ $actionablePending }}</span>
         @endif
     </button>
-    <button type="button" onclick="switchAdminTab('reports', this)"
-            class="admin-tab-btn inline-flex items-center gap-2 px-4 py-2.5 text-sm font-semibold border-b-2 border-transparent text-slate-500 hover:text-slate-800">
-        <i data-lucide="bar-chart-3" class="w-4 h-4"></i>
-        Analitik Cost/KM &amp; Utilisasi
+    <button type="button" role="tab" aria-selected="false" data-tab="reports" class="tab">
+        <i data-lucide="bar-chart-3" class="ic ic-sm"></i>
+        <span>Analitik Cost/KM &amp; Utilisasi</span>
     </button>
-    <button type="button" onclick="switchAdminTab('vehicles', this)"
-            class="admin-tab-btn inline-flex items-center gap-2 px-4 py-2.5 text-sm font-semibold border-b-2 border-transparent text-slate-500 hover:text-slate-800">
-        <i data-lucide="truck" class="w-4 h-4"></i>
-        Master Armada ({{ $totalVehicles }}) &amp; Driver ({{ $drivers->count() }})
+    <button type="button" role="tab" aria-selected="false" data-tab="vehicles" class="tab">
+        <i data-lucide="truck" class="ic ic-sm"></i>
+        <span>Master Armada ({{ $totalVehicles }}) &amp; Driver ({{ $drivers->count() }})</span>
     </button>
 </div>
 
 <!-- TAB 1: BOOKINGS APPROVAL & RETURN -->
-<section id="tab-bookings" class="admin-tab-panel bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-    <div class="px-6 py-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3">
-        <h2 class="text-base font-bold text-slate-900">Daftar Transaksi Peminjaman</h2>
-        <div class="flex flex-wrap gap-1.5">
-            <button type="button" onclick="filterAdminRows('all', this)" class="adm-filter-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-900 text-white">Semua</button>
-            <button type="button" onclick="filterAdminRows('pending_admin_group', this)" class="adm-filter-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 text-slate-600 hover:bg-slate-200">Siap Disetujui</button>
-            <button type="button" onclick="filterAdminRows('pending_head_approval', this)" class="adm-filter-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 text-slate-600 hover:bg-slate-200">Menunggu Kadiv</button>
-            <button type="button" onclick="filterAdminRows('approved', this)" class="adm-filter-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 text-slate-600 hover:bg-slate-200">Approved</button>
-            <button type="button" onclick="filterAdminRows('completed', this)" class="adm-filter-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 text-slate-600 hover:bg-slate-200">Completed</button>
+<section data-tab-panel-group="admin" data-tab-panel="bookings" class="card">
+    <div class="toolbar">
+        <div>
+            <h2 class="card__title">Daftar Transaksi Peminjaman</h2>
+            <p class="card__sub">Total {{ $totalBookings }} transaksi pada cakupan cabang aktif</p>
+        </div>
+
+        <div class="row wrap">
+            <div class="search">
+                <i data-lucide="search" class="ic ic-xs"></i>
+                <input type="search" class="input" placeholder="Cari kode, pemohon, plat..." data-search-table="adminBookingsTable" aria-label="Cari transaksi">
+            </div>
+            <div class="seg" data-filter-table="adminBookingsTable">
+                <button type="button" data-filter="all" class="is-active">Semua</button>
+                <button type="button" data-filter="pending,pending_admin_approval">Siap Disetujui</button>
+                <button type="button" data-filter="pending_head_approval">Menunggu Kadiv</button>
+                <button type="button" data-filter="approved">Approved</button>
+                <button type="button" data-filter="completed">Completed</button>
+            </div>
         </div>
     </div>
 
-    <div class="overflow-x-auto">
-        <table class="w-full text-sm text-left border-collapse min-w-[880px]">
-            <thead class="bg-slate-50 text-slate-500 text-xs uppercase tracking-wider border-b border-slate-200">
+    <div class="table-wrap">
+        <table class="table table--stack" id="adminBookingsTable">
+            <thead>
                 <tr>
-                    <th class="px-6 py-3.5 font-semibold">Kode / Cabang</th>
-                    <th class="px-6 py-3.5 font-semibold">Pemohon / Divisi</th>
-                    <th class="px-6 py-3.5 font-semibold">Kendaraan &amp; Pengemudi</th>
-                    <th class="px-6 py-3.5 font-semibold">Jadwal &amp; Tujuan</th>
-                    <th class="px-6 py-3.5 font-semibold">Status</th>
-                    <th class="px-6 py-3.5 font-semibold text-right">Aksi Admin</th>
+                    <th>Kode / Cabang</th>
+                    <th>Pemohon / Divisi</th>
+                    <th>Kendaraan &amp; Pengemudi</th>
+                    <th>Jadwal &amp; Tujuan</th>
+                    <th>Status</th>
+                    <th class="actions">Aksi Admin</th>
                 </tr>
             </thead>
-            <tbody class="divide-y divide-slate-100">
+            <tbody>
                 @forelse($bookings as $booking)
                 @php
-                    $badgeMap = [
-                        'pending'                => 'bg-amber-50 text-amber-700 border-amber-200',
-                        'pending_head_approval'  => 'bg-orange-50 text-orange-700 border-orange-200',
-                        'pending_admin_approval' => 'bg-indigo-50 text-indigo-700 border-indigo-200',
-                        'approved'               => 'bg-blue-50 text-blue-700 border-blue-200',
-                        'completed'              => 'bg-emerald-50 text-emerald-700 border-emerald-200',
-                        'rejected'               => 'bg-rose-50 text-rose-700 border-rose-200',
-                        'cancelled'              => 'bg-slate-100 text-slate-600 border-slate-200',
-                    ];
+                    $badgeClass = match($booking->status) {
+                        'pending'                => 'badge-amber',
+                        'pending_head_approval'  => 'badge-orange',
+                        'pending_admin_approval' => 'badge-indigo',
+                        'approved'               => 'badge-blue',
+                        'completed'              => 'badge-green',
+                        'rejected'               => 'badge-red',
+                        default                  => 'badge-gray',
+                    };
+                    $statusLabel = match($booking->status) {
+                        'pending'                => 'Pending',
+                        'pending_head_approval'  => 'Menunggu Kadiv',
+                        'pending_admin_approval' => 'Siap Admin',
+                        'approved'               => 'Approved',
+                        'completed'              => 'Completed',
+                        'rejected'               => 'Rejected',
+                        'cancelled'              => 'Cancelled',
+                        default                  => $booking->status,
+                    };
                     $canAdminDecide = in_array($booking->status, ['pending', 'pending_admin_approval'], true);
                 @endphp
-                <tr class="adm-booking-row hover:bg-slate-50/80 transition-colors" data-status="{{ $booking->status }}">
-                    <td class="px-6 py-4">
-                        <span class="font-mono text-xs font-semibold text-slate-800">{{ $booking->booking_code }}</span>
+                <tr data-status="{{ $booking->status }}">
+                    <td data-label="Kode">
+                        <span class="mono strong">{{ $booking->booking_code }}</span>
                         @if($booking->branch)
-                            <span class="block text-[11px] font-semibold text-slate-400">{{ $booking->branch->code }} — {{ $booking->branch->city }}</span>
+                            <span class="cell-sub">{{ $booking->branch->code }} &mdash; {{ $booking->branch->city }}</span>
                         @endif
                     </td>
-                    <td class="px-6 py-4">
-                        <span class="font-semibold text-slate-900 text-xs">{{ $booking->user->name }}</span>
-                        <span class="block text-[11px] text-slate-500">{{ $booking->division->code }} — {{ $booking->division->name }}</span>
+                    <td data-label="Pemohon">
+                        <span class="cell-main xs">{{ $booking->user->name }}</span>
+                        <span class="cell-sub">{{ $booking->division->code }} &mdash; {{ $booking->division->name }}</span>
                     </td>
-                    <td class="px-6 py-4">
-                        <span class="font-mono text-xs font-bold text-slate-900">{{ $booking->vehicle->plate_number }}</span>
-                        <span class="block text-[11px] text-slate-500">KM {{ number_format($booking->vehicle->current_odometer) }}</span>
-                        <span class="block text-[11px] text-cyan-700">{{ $booking->driver_name }}</span>
+                    <td data-label="Kendaraan">
+                        <span class="plate">{{ $booking->vehicle->plate_number }}</span>
+                        <span class="cell-sub">KM {{ number_format($booking->vehicle->current_odometer) }} &bull; <span class="text-cyan">{{ $booking->driver_name }}</span></span>
                     </td>
-                    <td class="px-6 py-4 text-xs">
-                        <span class="font-medium text-slate-800">{{ $booking->start_time->format('d M H:i') }} – {{ $booking->end_time->format('d M H:i') }}</span>
-                        <span class="block text-slate-500 truncate max-w-[220px]">{{ $booking->destination }}</span>
+                    <td data-label="Jadwal">
+                        <span class="cell-main xs">{{ $booking->start_time->format('d M H:i') }} – {{ $booking->end_time->format('d M H:i') }}</span>
+                        <span class="cell-sub truncate max-w-xs">{{ $booking->destination }}</span>
                     </td>
-                    <td class="px-6 py-4">
-                        <span class="inline-flex px-2.5 py-1 rounded-full text-[11px] font-semibold uppercase border {{ $badgeMap[$booking->status] ?? 'bg-slate-100' }}">
-                            {{ $booking->status }}
-                        </span>
+                    <td data-label="Status">
+                        <span class="badge {{ $badgeClass }}">{{ $statusLabel }}</span>
                     </td>
-                    <td class="px-6 py-4 text-right">
+                    <td class="actions" data-label="Aksi">
                         @if($canAdminDecide)
-                            <div class="inline-flex items-center gap-2">
+                            <div class="inline-actions">
                                 <form method="POST" action="{{ route('admin.bookings.approve', $booking) }}">
                                     @csrf @method('PATCH')
-                                    <button type="submit"
-                                            class="inline-flex items-center gap-1 bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors">
-                                        <i data-lucide="check" class="w-3.5 h-3.5"></i> Setujui
+                                    <button type="submit" class="btn btn-success btn-xs">
+                                        <i data-lucide="check" class="ic ic-xs"></i> Setujui
                                     </button>
                                 </form>
                                 <button type="button"
                                         onclick="openRejectModal('{{ route('admin.bookings.reject', $booking) }}', '{{ $booking->booking_code }}', '{{ addslashes($booking->destination) }}')"
-                                        class="inline-flex items-center gap-1 bg-rose-50 hover:bg-rose-600 text-rose-700 hover:text-white border border-rose-200 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors">
-                                    <i data-lucide="x" class="w-3.5 h-3.5"></i> Tolak
+                                        class="btn btn-danger-soft btn-xs">
+                                    <i data-lucide="x" class="ic ic-xs"></i> Tolak
                                 </button>
                             </div>
                         @elseif($booking->status === 'pending_head_approval')
-                            <span class="text-xs font-medium text-amber-700">Menunggu Kadiv</span>
+                            <span class="xs text-amber strong">Menunggu Kadiv</span>
                         @elseif($booking->status === 'approved')
                             <button type="button"
                                     onclick="openReturnModal('{{ route('admin.bookings.return', $booking) }}', '{{ $booking->booking_code }}', '{{ $booking->vehicle->plate_number }}', {{ $booking->vehicle->current_odometer }})"
-                                    class="inline-flex items-center gap-1.5 bg-blue-600 hover:bg-blue-700 text-white px-3.5 py-1.5 rounded-lg text-xs font-semibold shadow-sm transition-colors">
-                                <i data-lucide="corner-down-left" class="w-3.5 h-3.5"></i> Catat Kembali
+                                    class="btn btn-primary btn-xs">
+                                <i data-lucide="corner-down-left" class="ic ic-xs"></i> Catat Kembali
                             </button>
                         @elseif($booking->returnLog)
-                            <div class="text-right">
-                                <span class="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-lg">
-                                    +{{ number_format($booking->returnLog->distance_km) }} km
-                                </span>
+                            <div class="right">
+                                <span class="badge badge-plain badge-green">+{{ number_format($booking->returnLog->distance_km) }} km</span>
                                 @if($booking->returnLog->totalOperationalCost() > 0)
-                                    <span class="block text-[11px] text-slate-500 mt-0.5">
-                                        Rp {{ number_format($booking->returnLog->totalOperationalCost(), 0, ',', '.') }}
-                                    </span>
+                                    <span class="cell-sub">Rp {{ number_format($booking->returnLog->totalOperationalCost(), 0, ',', '.') }}</span>
                                 @endif
                             </div>
                         @else
-                            <span class="text-xs text-slate-400">Selesai</span>
+                            <span class="xs subtle">Selesai</span>
                         @endif
                     </td>
                 </tr>
                 @empty
-                <tr>
-                    <td colspan="6" class="px-6 py-10 text-center text-slate-500">Belum ada transaksi peminjaman.</td>
+                <tr class="empty-row">
+                    <td colspan="6">Belum ada transaksi peminjaman.</td>
                 </tr>
                 @endforelse
+                <tr class="empty-row" data-filter-empty hidden>
+                    <td colspan="6">Tidak ada transaksi yang cocok dengan filter pencarian.</td>
+                </tr>
             </tbody>
         </table>
     </div>
+
+    @include('partials.pagination', ['paginator' => $bookings])
 </section>
 
 <!-- TAB 2: ANALYTICS, COST PER KM & CROSS-BRANCH REPORTS -->
-<section id="tab-reports" class="admin-tab-panel hidden space-y-6">
+<section data-tab-panel-group="admin" data-tab-panel="reports" class="stack" hidden>
     @if($currentUser->isSuperAdmin() && $branchComparisonReport->isNotEmpty())
-    <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-6 space-y-4">
-        <div class="flex flex-wrap items-center justify-between gap-2">
+    <div class="card">
+        <div class="card__head">
             <div>
-                <h2 class="text-base font-bold text-slate-900">Perbandingan Utilisasi &amp; Cost per KM Lintas Cabang ({{ $selectedMonth }})</h2>
-                <p class="text-xs text-slate-500">Evaluasi strategis alokasi unit antar 5 cabang nasional (khusus Super Admin).</p>
+                <h2 class="card__title">Perbandingan Utilisasi &amp; Cost per KM Lintas Cabang ({{ $selectedMonth }})</h2>
+                <p class="card__sub">Evaluasi strategis alokasi unit antar cabang nasional (khusus Super Admin).</p>
             </div>
         </div>
-        <div class="overflow-x-auto">
-            <table class="w-full text-sm text-left min-w-[760px]">
-                <thead class="bg-slate-50 text-slate-500 text-xs uppercase border-y border-slate-200">
+        <div class="table-wrap">
+            <table class="table table--stack">
+                <thead>
                     <tr>
-                        <th class="py-2.5 px-3">Cabang</th>
-                        <th class="py-2.5 px-3 text-right">Armada</th>
-                        <th class="py-2.5 px-3 text-right">Booking</th>
-                        <th class="py-2.5 px-3 text-right">Jarak (KM)</th>
-                        <th class="py-2.5 px-3 text-right">Cost / KM</th>
-                        <th class="py-2.5 px-3 text-right">Rata-rata Utilisasi</th>
-                        <th class="py-2.5 px-3">Rekomendasi Cabang</th>
+                        <th>Cabang</th>
+                        <th class="num">Armada</th>
+                        <th class="num">Booking</th>
+                        <th class="num">Jarak (KM)</th>
+                        <th class="num">Cost / KM</th>
+                        <th class="num">Rata-rata Utilisasi</th>
+                        <th>Rekomendasi</th>
                     </tr>
                 </thead>
-                <tbody class="divide-y divide-slate-100">
+                <tbody>
                     @foreach($branchComparisonReport as $bRow)
+                    @php
+                        $recClass = match($bRow['recommendation']) {
+                            'Kandidat Tambah Unit' => 'badge-red',
+                            'Optimal' => 'badge-green',
+                            default => 'badge-amber',
+                        };
+                    @endphp
                     <tr>
-                        <td class="py-2.5 px-3 font-semibold text-slate-900">{{ $bRow['branch_code'] }} — {{ $bRow['branch_name'] }}</td>
-                        <td class="py-2.5 px-3 text-right">{{ $bRow['total_vehicles'] }} unit</td>
-                        <td class="py-2.5 px-3 text-right font-semibold">{{ $bRow['total_bookings'] }}</td>
-                        <td class="py-2.5 px-3 text-right">{{ number_format($bRow['total_distance_km']) }}</td>
-                        <td class="py-2.5 px-3 text-right font-mono text-xs">Rp {{ number_format($bRow['cost_per_km'], 0, ',', '.') }}</td>
-                        <td class="py-2.5 px-3 text-right font-bold">{{ $bRow['avg_utilization_percent'] }}%</td>
-                        <td class="py-2.5 px-3">
-                            <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold {{ $bRow['recommendation'] === 'Kandidat Tambah Unit' ? 'bg-rose-100 text-rose-800' : ($bRow['recommendation'] === 'Optimal' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800') }}">
-                                {{ $bRow['recommendation'] }}
-                            </span>
+                        <td data-label="Cabang" class="cell-main">{{ $bRow['branch_code'] }} &mdash; {{ $bRow['branch_name'] }}</td>
+                        <td data-label="Armada" class="num">{{ $bRow['total_vehicles'] }} unit</td>
+                        <td data-label="Booking" class="num strong">{{ $bRow['total_bookings'] }}</td>
+                        <td data-label="Jarak" class="num">{{ number_format($bRow['total_distance_km']) }}</td>
+                        <td data-label="Cost/KM" class="num mono">Rp {{ number_format($bRow['cost_per_km'], 0, ',', '.') }}</td>
+                        <td data-label="Utilisasi" class="num bold">{{ $bRow['avg_utilization_percent'] }}%</td>
+                        <td data-label="Rekomendasi">
+                            <span class="badge badge-plain {{ $recClass }}">{{ $bRow['recommendation'] }}</span>
                         </td>
                     </tr>
                     @endforeach
@@ -347,87 +359,93 @@
     </div>
     @endif
 
-    <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+    <div class="grid-2">
         <!-- Division Chart & Cost per KM Table -->
-        <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-6 space-y-5">
-            <div>
-                <h2 class="text-base font-bold text-slate-900">Pemakaian &amp; Cost per KM per Divisi ({{ $selectedMonth }})</h2>
-                <p class="text-xs text-slate-500">Mencakup seluruh divisi termasuk divisi dengan 0 peminjaman.</p>
+        <div class="card">
+            <div class="card__head">
+                <div>
+                    <h2 class="card__title">Pemakaian &amp; Cost per KM per Divisi ({{ $selectedMonth }})</h2>
+                    <p class="card__sub">Mencakup seluruh divisi termasuk divisi dengan 0 peminjaman.</p>
+                </div>
             </div>
-            <div class="relative h-60">
-                <canvas id="divisionUsageChart"></canvas>
-            </div>
-            <div class="overflow-x-auto">
-                <table class="w-full text-sm text-left">
-                    <thead class="bg-slate-50 text-slate-500 text-xs uppercase border-y border-slate-200">
-                        <tr>
-                            <th class="py-2.5 px-3">Divisi</th>
-                            <th class="py-2.5 px-3 text-right">Booking</th>
-                            <th class="py-2.5 px-3 text-right">Jam</th>
-                            <th class="py-2.5 px-3 text-right">KM</th>
-                            <th class="py-2.5 px-3 text-right">Cost / KM</th>
-                        </tr>
-                    </thead>
-                    <tbody class="divide-y divide-slate-100">
-                        @foreach($divisionReport as $row)
-                        <tr>
-                            <td class="py-2.5 px-3 font-medium text-slate-800 text-xs">{{ $row['division_code'] }} — {{ $row['division_name'] }}</td>
-                            <td class="py-2.5 px-3 text-right font-semibold text-xs">{{ $row['total_bookings'] }}</td>
-                            <td class="py-2.5 px-3 text-right text-xs">{{ $row['total_hours'] }}</td>
-                            <td class="py-2.5 px-3 text-right text-xs">{{ number_format($row['total_distance_km']) }}</td>
-                            <td class="py-2.5 px-3 text-right font-mono text-xs">Rp {{ number_format($row['cost_per_km'], 0, ',', '.') }}</td>
-                        </tr>
-                        @endforeach
-                    </tbody>
-                </table>
+            <div class="card__body stack">
+                <div style="position:relative;height:220px">
+                    <canvas id="divisionUsageChart"></canvas>
+                </div>
+                <div class="table-wrap">
+                    <table class="table">
+                        <thead>
+                            <tr>
+                                <th>Divisi</th>
+                                <th class="num">Booking</th>
+                                <th class="num">Jam</th>
+                                <th class="num">KM</th>
+                                <th class="num">Cost / KM</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach($divisionReport as $row)
+                            <tr>
+                                <td class="cell-main xs">{{ $row['division_code'] }} &mdash; {{ $row['division_name'] }}</td>
+                                <td class="num strong xs">{{ $row['total_bookings'] }}</td>
+                                <td class="num xs">{{ $row['total_hours'] }}</td>
+                                <td class="num xs">{{ number_format($row['total_distance_km']) }}</td>
+                                <td class="num mono">Rp {{ number_format($row['cost_per_km'], 0, ',', '.') }}</td>
+                            </tr>
+                            @endforeach
+                        </tbody>
+                    </table>
+                </div>
             </div>
         </div>
 
         <!-- Utilization Table with Cost per KM & Decision Badge -->
-        <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-6 space-y-5">
-            <div>
-                <h2 class="text-base font-bold text-slate-900">Utilisasi, Cost per KM &amp; Rekomendasi Unit ({{ $selectedMonth }})</h2>
-                <p class="text-xs text-slate-500">&gt;85%: Kandidat Tambah Unit &bull; 25–85%: Optimal &bull; &lt;25%: Kandidat Relokasi Cabang</p>
+        <div class="card">
+            <div class="card__head">
+                <div>
+                    <h2 class="card__title">Utilisasi, Cost per KM &amp; Rekomendasi Unit ({{ $selectedMonth }})</h2>
+                    <p class="card__sub">&gt;85%: Tambah Unit &bull; 25–85%: Optimal &bull; &lt;25%: Relokasi Cabang</p>
+                </div>
             </div>
-            <div class="overflow-x-auto max-h-[480px] overflow-y-auto">
-                <table class="w-full text-sm text-left">
-                    <thead class="bg-slate-50 text-slate-500 text-xs uppercase border-y border-slate-200 sticky top-0">
+            <div class="table-wrap table-wrap--scroll">
+                <table class="table">
+                    <thead>
                         <tr>
-                            <th class="py-2.5 px-3">Unit</th>
-                            <th class="py-2.5 px-3 text-right">Cost / KM</th>
-                            <th class="py-2.5 px-3 w-48">Utilisasi &amp; Keputusan</th>
+                            <th>Unit</th>
+                            <th class="num">Cost / KM</th>
+                            <th style="min-width:185px">Utilisasi &amp; Keputusan</th>
                         </tr>
                     </thead>
-                    <tbody class="divide-y divide-slate-100">
+                    <tbody>
                         @foreach($utilizationReport as $row)
                         @php
                             $barWidth = min(100, $row['utilization_percent']);
-                            $recBadge = match($row['recommendation']) {
-                                'Kandidat Tambah Unit' => 'bg-rose-100 text-rose-800',
-                                'Optimal' => 'bg-emerald-100 text-emerald-800',
-                                default => 'bg-amber-100 text-amber-800',
+                            $recClass = match($row['recommendation']) {
+                                'Kandidat Tambah Unit' => 'badge-red',
+                                'Optimal' => 'badge-green',
+                                default => 'badge-amber',
                             };
+                            $barClass = $row['utilization_percent'] > 85
+                                ? 'progress__bar--red'
+                                : ($row['utilization_percent'] >= 25 ? '' : 'progress__bar--amber');
                         @endphp
                         <tr>
-                            <td class="py-2.5 px-3">
-                                <span class="font-mono text-xs font-bold text-slate-900">{{ $row['plate_number'] }}</span>
-                                <span class="text-[10px] font-semibold text-slate-400">({{ $row['branch_code'] }})</span>
-                                <span class="block text-xs text-slate-500">{{ $row['vehicle_name'] }}</span>
+                            <td>
+                                <span class="plate">{{ $row['plate_number'] }}</span>
+                                <span class="xs muted">({{ $row['branch_code'] }})</span>
+                                <span class="cell-sub">{{ $row['vehicle_name'] }}</span>
                             </td>
-                            <td class="py-2.5 px-3 text-right">
-                                <span class="font-mono text-xs font-semibold text-slate-800">Rp {{ number_format($row['cost_per_km'], 0, ',', '.') }}</span>
-                                <span class="block text-[10px] text-slate-400">{{ number_format($row['total_distance_km']) }} km &bull; {{ $row['used_hours'] }} jam</span>
+                            <td class="num">
+                                <span class="mono strong">Rp {{ number_format($row['cost_per_km'], 0, ',', '.') }}</span>
+                                <span class="cell-sub">{{ number_format($row['total_distance_km']) }} km &bull; {{ $row['used_hours'] }} jam</span>
                             </td>
-                            <td class="py-2.5 px-3 space-y-1">
-                                <div class="flex items-center justify-between gap-1 text-xs font-semibold">
-                                    <span class="text-slate-700">{{ $row['utilization_percent'] }}%</span>
-                                    <span class="px-2 py-0.5 rounded-full text-[10px] font-bold {{ $recBadge }}">
-                                        {{ $row['recommendation'] }}
-                                    </span>
+                            <td>
+                                <div class="row between mb-4" style="margin-bottom:6px">
+                                    <span class="xs bold tabular">{{ $row['utilization_percent'] }}%</span>
+                                    <span class="badge badge-plain {{ $recClass }}">{{ $row['recommendation'] }}</span>
                                 </div>
-                                <div class="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
-                                    <div class="h-full rounded-full {{ $row['utilization_percent'] > 85 ? 'bg-rose-500' : ($row['utilization_percent'] >= 25 ? 'bg-emerald-500' : 'bg-amber-400') }}"
-                                         style="width: {{ $barWidth }}%"></div>
+                                <div class="progress">
+                                    <div class="progress__bar {{ $barClass }}" style="width:{{ $barWidth }}%"></div>
                                 </div>
                             </td>
                         </tr>
@@ -440,324 +458,411 @@
 </section>
 
 <!-- TAB 3: MASTER FLEET & DRIVER POOL -->
-<section id="tab-vehicles" class="admin-tab-panel hidden space-y-6">
+<section data-tab-panel-group="admin" data-tab-panel="vehicles" class="stack" hidden>
     <!-- Add Vehicle Form -->
-    <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-6 space-y-5">
-        <h2 class="text-base font-bold text-slate-900">Tambah Unit Kendaraan Baru</h2>
-        <form method="POST" action="{{ route('admin.vehicles.store') }}" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
-            @csrf
-            @if($currentUser->isSuperAdmin())
-                <select name="branch_id" class="border border-slate-300 rounded-xl px-3.5 py-2 text-sm bg-white">
-                    @foreach($branches as $branch)
-                        <option value="{{ $branch->id }}">{{ $branch->code }} — {{ $branch->name }}</option>
-                    @endforeach
-                </select>
-            @endif
-            <input type="text" name="plate_number" placeholder="No. Polisi (B 1099 NLG)" required class="border border-slate-300 rounded-xl px-3.5 py-2 text-sm">
-            <input type="text" name="name" placeholder="Nama / Model Unit" required class="border border-slate-300 rounded-xl px-3.5 py-2 text-sm">
-            <select name="type" class="border border-slate-300 rounded-xl px-3.5 py-2 text-sm bg-white">
-                <option value="mobil_dinas">Mobil Dinas</option>
-                <option value="van_logistik">Van Logistik</option>
-            </select>
-            <input type="text" name="brand" placeholder="Merek (Toyota, Daihatsu...)" required class="border border-slate-300 rounded-xl px-3.5 py-2 text-sm">
-            <input type="number" name="year" placeholder="Tahun" value="2025" required class="border border-slate-300 rounded-xl px-3.5 py-2 text-sm">
-            <input type="number" name="capacity" placeholder="Kapasitas" value="7" required class="border border-slate-300 rounded-xl px-3.5 py-2 text-sm">
-            <input type="number" name="current_odometer" placeholder="Odometer Awal (KM)" value="0" required class="border border-slate-300 rounded-xl px-3.5 py-2 text-sm">
-            <input type="number" name="service_interval_km" placeholder="Interval Servis (KM)" value="10000" class="border border-slate-300 rounded-xl px-3.5 py-2 text-sm">
+    <div class="card">
+        <div class="card__head">
             <div>
-                <label class="block text-[10px] font-semibold text-slate-500 mb-0.5">STNK Berlaku s.d.</label>
-                <input type="date" name="stnk_expiry" class="w-full border border-slate-300 rounded-xl px-3 py-1.5 text-xs">
+                <h2 class="card__title">Tambah Unit Kendaraan Baru</h2>
+                <p class="card__sub">Daftarkan unit baru beserta jadwal interval servis dan masa berlaku dokumen.</p>
             </div>
-            <div>
-                <label class="block text-[10px] font-semibold text-slate-500 mb-0.5">KIR Berlaku s.d. (Van)</label>
-                <input type="date" name="kir_expiry" class="w-full border border-slate-300 rounded-xl px-3 py-1.5 text-xs">
-            </div>
-            <div>
-                <label class="block text-[10px] font-semibold text-slate-500 mb-0.5">Asuransi Berlaku s.d.</label>
-                <input type="date" name="insurance_expiry" class="w-full border border-slate-300 rounded-xl px-3 py-1.5 text-xs">
-            </div>
-            <button type="submit" class="inline-flex items-center justify-center gap-1.5 bg-slate-900 hover:bg-blue-700 text-white rounded-xl px-4 py-2 text-sm font-semibold transition-colors">
-                <i data-lucide="plus" class="w-4 h-4"></i> Tambah Unit
-            </button>
-        </form>
+        </div>
+        <div class="card__body">
+            <form method="POST" action="{{ route('admin.vehicles.store') }}" class="form-grid">
+                @csrf
+                @if($currentUser->isSuperAdmin())
+                    <div class="field">
+                        <label class="label">Cabang</label>
+                        <select name="branch_id" class="select">
+                            @foreach($branches as $branch)
+                                <option value="{{ $branch->id }}">{{ $branch->code }} — {{ $branch->name }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                @endif
+                <div class="field">
+                    <label class="label">No. Polisi</label>
+                    <input type="text" name="plate_number" placeholder="B 1099 NLG" required class="input">
+                </div>
+                <div class="field">
+                    <label class="label">Nama / Model Unit</label>
+                    <input type="text" name="name" placeholder="Toyota Innova Zenix" required class="input">
+                </div>
+                <div class="field">
+                    <label class="label">Jenis Armada</label>
+                    <select name="type" class="select">
+                        <option value="mobil_dinas">Mobil Dinas</option>
+                        <option value="van_logistik">Van Logistik</option>
+                    </select>
+                </div>
+                <div class="field">
+                    <label class="label">Merek</label>
+                    <input type="text" name="brand" placeholder="Toyota, Daihatsu..." required class="input">
+                </div>
+                <div class="field">
+                    <label class="label">Tahun</label>
+                    <input type="number" name="year" value="2025" required class="input">
+                </div>
+                <div class="field">
+                    <label class="label">Kapasitas</label>
+                    <input type="number" name="capacity" value="7" required class="input">
+                </div>
+                <div class="field">
+                    <label class="label">Odometer Awal (KM)</label>
+                    <input type="number" name="current_odometer" value="0" required class="input">
+                </div>
+                <div class="field">
+                    <label class="label">Interval Servis (KM)</label>
+                    <input type="number" name="service_interval_km" value="10000" class="input">
+                </div>
+                <div class="field">
+                    <label class="label">STNK Berlaku s.d.</label>
+                    <input type="date" name="stnk_expiry" class="input">
+                </div>
+                <div class="field">
+                    <label class="label">KIR Berlaku s.d. (Van)</label>
+                    <input type="date" name="kir_expiry" class="input">
+                </div>
+                <div class="field">
+                    <label class="label">Asuransi Berlaku s.d.</label>
+                    <input type="date" name="insurance_expiry" class="input">
+                </div>
+                <div class="field span-full" style="align-items:flex-end">
+                    <button type="submit" class="btn btn-dark">
+                        <i data-lucide="plus" class="ic ic-sm"></i>
+                        Tambah Unit Kendaraan
+                    </button>
+                </div>
+            </form>
+        </div>
     </div>
 
     <!-- Master Fleet Table -->
-    <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-        <div class="px-6 py-4 border-b border-slate-100">
-            <h2 class="text-base font-bold text-slate-900">Inventaris Armada Operasional ({{ $totalVehicles }} Unit)</h2>
+    <div class="card">
+        <div class="card__head">
+            <div>
+                <h2 class="card__title">Inventaris Armada Operasional ({{ $totalVehicles }} Unit)</h2>
+                <p class="card__sub">Pantau status ketersediaan, odometer servis, dan masa berlaku dokumen tiap unit.</p>
+            </div>
+            <div class="search">
+                <i data-lucide="search" class="ic ic-xs"></i>
+                <input type="search" class="input" placeholder="Cari plat atau model..." data-search-table="adminVehiclesTable" aria-label="Cari armada">
+            </div>
         </div>
-        <div class="overflow-x-auto">
-            <table class="w-full text-sm text-left min-w-[860px]">
-                <thead class="bg-slate-50 text-slate-500 text-xs uppercase border-b border-slate-200">
+        <div class="table-wrap">
+            <table class="table table--stack" id="adminVehiclesTable">
+                <thead>
                     <tr>
-                        <th class="px-6 py-3.5">No. Polisi / Cabang</th>
-                        <th class="px-6 py-3.5">Unit &amp; Jenis</th>
-                        <th class="px-6 py-3.5 text-right">Odometer / Servis</th>
-                        <th class="px-6 py-3.5">Dokumen (STNK/KIR)</th>
-                        <th class="px-6 py-3.5">Status</th>
-                        <th class="px-6 py-3.5 text-right">Aksi &amp; Servis</th>
+                        <th>No. Polisi / Cabang</th>
+                        <th>Unit &amp; Jenis</th>
+                        <th class="num">Odometer / Servis</th>
+                        <th>Dokumen (STNK/KIR)</th>
+                        <th>Status</th>
+                        <th class="actions">Aksi &amp; Servis</th>
                     </tr>
                 </thead>
-                <tbody class="divide-y divide-slate-100">
+                <tbody>
                     @foreach($vehicles as $vehicle)
-                    <tr class="hover:bg-slate-50/80">
-                        <td class="px-6 py-3.5">
-                            <span class="font-mono text-xs font-bold text-slate-900">{{ $vehicle->plate_number }}</span>
-                            <span class="block text-[11px] text-slate-400">{{ $vehicle->branch?->code ?? '-' }} — {{ $vehicle->branch?->city ?? '-' }}</span>
+                    <tr data-row="1">
+                        <td data-label="No. Polisi">
+                            <span class="plate">{{ $vehicle->plate_number }}</span>
+                            <span class="cell-sub">{{ $vehicle->branch?->code ?? '-' }} &mdash; {{ $vehicle->branch?->city ?? '-' }}</span>
                         </td>
-                        <td class="px-6 py-3.5">
-                            <span class="font-medium text-slate-800 text-xs">{{ $vehicle->name }} ({{ $vehicle->year }})</span>
-                            <span class="block text-[11px] text-slate-500">{{ $vehicle->type === 'mobil_dinas' ? 'Mobil Dinas' : 'Van Logistik' }}</span>
+                        <td data-label="Unit">
+                            <span class="cell-main xs">{{ $vehicle->name }} ({{ $vehicle->year }})</span>
+                            <span class="cell-sub">{{ $vehicle->type === 'mobil_dinas' ? 'Mobil Dinas' : 'Van Logistik' }}</span>
                         </td>
-                        <td class="px-6 py-3.5 text-right font-mono text-xs">
+                        <td data-label="Odometer" class="num mono">
                             <span>{{ number_format($vehicle->current_odometer) }} km</span>
-                            <span class="block text-[10px] {{ $vehicle->isServiceDue() ? 'text-rose-600 font-bold' : 'text-slate-400' }}">
+                            <span class="cell-sub {{ $vehicle->isServiceDue() ? 'text-red strong' : '' }}">
                                 Servis: {{ number_format($vehicle->last_service_odometer ?? 0) }} km
                             </span>
                         </td>
-                        <td class="px-6 py-3.5 text-xs text-slate-600">
+                        <td data-label="Dokumen" class="xs muted">
                             <span>STNK: {{ $vehicle->stnk_expiry?->format('d M Y') ?? '—' }}</span>
                             @if($vehicle->kir_expiry)
-                                <span class="block text-[11px] text-slate-400">KIR: {{ $vehicle->kir_expiry->format('d M Y') }}</span>
+                                <span class="cell-sub">KIR: {{ $vehicle->kir_expiry->format('d M Y') }}</span>
                             @endif
                         </td>
-                        <td class="px-6 py-3.5">
-                            <span class="px-2.5 py-0.5 rounded-full text-[11px] font-semibold uppercase {{ $vehicle->status === 'available' ? 'bg-emerald-50 text-emerald-700' : ($vehicle->status === 'maintenance' ? 'bg-amber-50 text-amber-700' : 'bg-slate-100 text-slate-600') }}">
+                        <td data-label="Status">
+                            <span class="badge {{ $vehicle->status === 'available' ? 'badge-green' : ($vehicle->status === 'maintenance' ? 'badge-amber' : 'badge-gray') }}">
                                 {{ $vehicle->status }}
                             </span>
                         </td>
-                        <td class="px-6 py-3.5 text-right">
-                            <div class="inline-flex items-center gap-1.5">
+                        <td class="actions" data-label="Aksi">
+                            <div class="inline-actions">
                                 <button type="button"
                                         onclick="openMaintenanceModal('{{ route('admin.vehicles.maintenance.store', $vehicle) }}', '{{ $vehicle->plate_number }}', {{ $vehicle->current_odometer }})"
-                                        class="border border-slate-300 hover:bg-slate-100 text-slate-700 px-2.5 py-1 rounded-lg text-xs font-semibold">
+                                        class="btn btn-secondary btn-xs">
                                     Servis
                                 </button>
-                                <form method="POST" action="{{ route('admin.vehicles.status', $vehicle) }}" class="inline-flex items-center gap-1">
+                                <form method="POST" action="{{ route('admin.vehicles.status', $vehicle) }}" class="inline-actions">
                                     @csrf @method('PATCH')
-                                    <select name="status" class="border border-slate-300 rounded-lg px-2 py-1 text-xs bg-white">
+                                    <select name="status" class="select select-sm" style="width:auto" aria-label="Status kendaraan">
                                         <option value="available" @selected($vehicle->status === 'available')>Available</option>
                                         <option value="maintenance" @selected($vehicle->status === 'maintenance')>Maintenance</option>
                                         <option value="inactive" @selected($vehicle->status === 'inactive')>Inactive</option>
                                     </select>
-                                    <button type="submit" class="bg-slate-800 hover:bg-slate-900 text-white px-2.5 py-1 rounded-lg text-xs font-semibold">Simpan</button>
+                                    <button type="submit" class="btn btn-dark btn-xs">Simpan</button>
                                 </form>
                             </div>
                         </td>
                     </tr>
                     @endforeach
+                    <tr class="empty-row" data-filter-empty hidden>
+                        <td colspan="6">Tidak ada unit armada yang cocok dengan pencarian.</td>
+                    </tr>
                 </tbody>
             </table>
         </div>
     </div>
 
     <!-- Master Driver Pool -->
-    <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-6 space-y-5">
-        <div>
-            <h2 class="text-base font-bold text-slate-900">Master Pengemudi Pool ({{ $drivers->count() }} Pengemudi)</h2>
-            <p class="text-xs text-slate-500">Kelola pengemudi resmi cabang beserta validasi golongan &amp; masa berlaku SIM.</p>
+    <div class="card">
+        <div class="card__head">
+            <div>
+                <h2 class="card__title">Master Pengemudi Pool ({{ $drivers->count() }} Pengemudi)</h2>
+                <p class="card__sub">Kelola pengemudi resmi cabang beserta validasi golongan &amp; masa berlaku SIM.</p>
+            </div>
         </div>
+        <div class="card__body stack">
+            <form method="POST" action="{{ route('admin.drivers.store') }}" class="card card--muted">
+                @csrf
+                <div class="card__body form-grid">
+                    @if($currentUser->isSuperAdmin())
+                        <div class="field">
+                            <label class="label">Cabang</label>
+                            <select name="branch_id" class="select">
+                                @foreach($branches as $branch)
+                                    <option value="{{ $branch->id }}">{{ $branch->code }} — {{ $branch->name }}</option>
+                                @endforeach
+                            </select>
+                        </div>
+                    @endif
+                    <div class="field">
+                        <label class="label">Divisi</label>
+                        <select name="division_id" class="select">
+                            @foreach($divisions as $div)
+                                <option value="{{ $div->id }}">{{ $div->code }} — {{ $div->name }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                    <div class="field">
+                        <label class="label">NIK Pengemudi</label>
+                        <input type="text" name="employee_code" placeholder="DRV-010" required class="input">
+                    </div>
+                    <div class="field">
+                        <label class="label">Nama Lengkap</label>
+                        <input type="text" name="name" placeholder="Nama Lengkap Pengemudi" required class="input">
+                    </div>
+                    <div class="field">
+                        <label class="label">Email</label>
+                        <input type="email" name="email" placeholder="driver@nusantaralogistik.co.id" required class="input">
+                    </div>
+                    <div class="field">
+                        <label class="label">No. WhatsApp</label>
+                        <input type="text" name="phone" placeholder="0812..." class="input">
+                    </div>
+                    <div class="field">
+                        <label class="label">Nomor SIM</label>
+                        <input type="text" name="license_number" placeholder="3171-B1-..." required class="input">
+                    </div>
+                    <div class="field">
+                        <label class="label">Golongan SIM</label>
+                        <select name="license_type" class="select">
+                            <option value="SIM_A">SIM A (Mobil Dinas)</option>
+                            <option value="SIM_B1" selected>SIM B1 (Mobil Dinas &amp; Van)</option>
+                            <option value="SIM_B2">SIM B2 (Seluruh Armada)</option>
+                        </select>
+                    </div>
+                    <div class="field">
+                        <label class="label">Masa Berlaku SIM</label>
+                        <input type="date" name="license_expiry" required class="input">
+                    </div>
+                    <div class="field span-full" style="align-items:flex-end">
+                        <button type="submit" class="btn btn-cyan">
+                            <i data-lucide="user-plus" class="ic ic-sm"></i>
+                            Daftarkan Pengemudi
+                        </button>
+                    </div>
+                </div>
+            </form>
 
-        <form method="POST" action="{{ route('admin.drivers.store') }}" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 bg-slate-50 p-4 rounded-xl border border-slate-200">
-            @csrf
-            @if($currentUser->isSuperAdmin())
-                <select name="branch_id" class="border border-slate-300 rounded-xl px-3 py-2 text-xs bg-white">
-                    @foreach($branches as $branch)
-                        <option value="{{ $branch->id }}">{{ $branch->code }} — {{ $branch->name }}</option>
-                    @endforeach
-                </select>
-            @endif
-            <select name="division_id" class="border border-slate-300 rounded-xl px-3 py-2 text-xs bg-white">
-                @foreach($divisions as $div)
-                    <option value="{{ $div->id }}">{{ $div->code }} — {{ $div->name }}</option>
-                @endforeach
-            </select>
-            <input type="text" name="employee_code" placeholder="NIK Pengemudi (DRV-010)" required class="border border-slate-300 rounded-xl px-3 py-2 text-xs bg-white">
-            <input type="text" name="name" placeholder="Nama Lengkap Pengemudi" required class="border border-slate-300 rounded-xl px-3 py-2 text-xs bg-white">
-            <input type="email" name="email" placeholder="email.driver@nusantaralogistik.co.id" required class="border border-slate-300 rounded-xl px-3 py-2 text-xs bg-white">
-            <input type="text" name="phone" placeholder="No. WhatsApp (0812...)" class="border border-slate-300 rounded-xl px-3 py-2 text-xs bg-white">
-            <input type="text" name="license_number" placeholder="Nomor SIM" required class="border border-slate-300 rounded-xl px-3 py-2 text-xs bg-white">
-            <select name="license_type" class="border border-slate-300 rounded-xl px-3 py-2 text-xs bg-white">
-                <option value="SIM_A">SIM A (Mobil Dinas)</option>
-                <option value="SIM_B1" selected>SIM B1 (Mobil Dinas &amp; Van Logistik)</option>
-                <option value="SIM_B2">SIM B2 (Seluruh Armada)</option>
-            </select>
-            <input type="date" name="license_expiry" required class="border border-slate-300 rounded-xl px-3 py-2 text-xs bg-white">
-            <button type="submit" class="inline-flex items-center justify-center gap-1.5 bg-cyan-700 hover:bg-cyan-800 text-white rounded-xl px-4 py-2 text-xs font-semibold">
-                <i data-lucide="user-plus" class="w-4 h-4"></i> Daftarkan Pengemudi
-            </button>
-        </form>
-
-        <div class="overflow-x-auto">
-            <table class="w-full text-sm text-left min-w-[680px]">
-                <thead class="bg-slate-50 text-slate-500 text-xs uppercase border-y border-slate-200">
-                    <tr>
-                        <th class="py-2.5 px-4">Nama &amp; NIK</th>
-                        <th class="py-2.5 px-4">Cabang</th>
-                        <th class="py-2.5 px-4">Golongan &amp; No. SIM</th>
-                        <th class="py-2.5 px-4">Masa Berlaku SIM</th>
-                        <th class="py-2.5 px-4">Status</th>
-                    </tr>
-                </thead>
-                <tbody class="divide-y divide-slate-100">
-                    @forelse($drivers as $drv)
-                    <tr>
-                        <td class="py-3 px-4">
-                            <span class="font-semibold text-xs text-slate-900">{{ $drv->user?->name }}</span>
-                            <span class="block text-[11px] text-slate-500">{{ $drv->user?->employee_code }} &bull; {{ $drv->user?->email }}</span>
-                        </td>
-                        <td class="py-3 px-4 text-xs">{{ $drv->branch?->code ?? '-' }}</td>
-                        <td class="py-3 px-4 font-mono text-xs font-semibold">{{ $drv->license_type }} &bull; {{ $drv->license_number }}</td>
-                        <td class="py-3 px-4 text-xs">{{ $drv->license_expiry->format('d M Y') }}</td>
-                        <td class="py-3 px-4">
-                            <span class="px-2.5 py-0.5 rounded-full text-[11px] font-semibold uppercase {{ $drv->status === 'available' ? 'bg-emerald-50 text-emerald-700' : ($drv->status === 'on_duty' ? 'bg-cyan-50 text-cyan-700' : 'bg-slate-100 text-slate-600') }}">
-                                {{ $drv->status }}
-                            </span>
-                        </td>
-                    </tr>
-                    @empty
-                    <tr>
-                        <td colspan="5" class="py-6 text-center text-xs text-slate-400">Belum ada pengemudi pool terdaftar.</td>
-                    </tr>
-                    @endforelse
-                </tbody>
-            </table>
+            <div class="table-wrap">
+                <table class="table table--stack">
+                    <thead>
+                        <tr>
+                            <th>Nama &amp; NIK</th>
+                            <th>Cabang</th>
+                            <th>Golongan &amp; No. SIM</th>
+                            <th>Masa Berlaku SIM</th>
+                            <th>Status</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @forelse($drivers as $drv)
+                        <tr>
+                            <td data-label="Pengemudi">
+                                <span class="cell-main xs">{{ $drv->user?->name }}</span>
+                                <span class="cell-sub">{{ $drv->user?->employee_code }} &bull; {{ $drv->user?->email }}</span>
+                            </td>
+                            <td data-label="Cabang" class="xs">{{ $drv->branch?->code ?? '-' }}</td>
+                            <td data-label="SIM" class="mono strong">{{ $drv->license_type }} &bull; {{ $drv->license_number }}</td>
+                            <td data-label="Berlaku" class="xs">{{ $drv->license_expiry->format('d M Y') }}</td>
+                            <td data-label="Status">
+                                <span class="badge {{ $drv->status === 'available' ? 'badge-green' : ($drv->status === 'on_duty' ? 'badge-cyan' : 'badge-gray') }}">
+                                    {{ $drv->status }}
+                                </span>
+                            </td>
+                        </tr>
+                        @empty
+                        <tr class="empty-row">
+                            <td colspan="5">Belum ada pengemudi pool terdaftar.</td>
+                        </tr>
+                        @endforelse
+                    </tbody>
+                </table>
+            </div>
         </div>
     </div>
 </section>
 
 <!-- Modal Tolak Pengajuan -->
-<div id="rejectModal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
-    <div class="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl space-y-4">
-        <div class="flex items-center justify-between">
-            <h3 class="text-lg font-bold text-slate-900">Tolak Pengajuan</h3>
-            <button type="button" onclick="closeModal('rejectModal')" class="text-slate-400 hover:text-slate-600">
-                <i data-lucide="x" class="w-5 h-5"></i>
+<div id="rejectModal" class="modal" aria-hidden="true" role="dialog" aria-modal="true" aria-labelledby="rejectModalTitle">
+    <div class="modal__panel">
+        <div class="modal__head">
+            <div>
+                <h3 id="rejectModalTitle" class="modal__title">Tolak Pengajuan</h3>
+                <p id="rejectModalInfo" class="modal__sub"></p>
+            </div>
+            <button type="button" class="btn btn-ghost btn-xs" data-modal-close aria-label="Tutup">
+                <i data-lucide="x" class="ic"></i>
             </button>
         </div>
-        <p id="rejectModalInfo" class="text-xs text-slate-500"></p>
-        <form id="rejectModalForm" method="POST" action="" class="space-y-4">
+        <form id="rejectModalForm" method="POST" action="">
             @csrf @method('PATCH')
-            <div>
-                <label class="block text-xs font-semibold text-slate-700 mb-1.5">Alasan Penolakan (Wajib)</label>
-                <textarea name="rejection_reason" rows="3" required
-                          placeholder="Tuliskan alasan penolakan pengajuan..."
-                          class="w-full border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm focus:ring-2 focus:ring-rose-500 focus:outline-none"></textarea>
+            <div class="modal__body">
+                <div class="field">
+                    <label for="rejectReasonInput" class="label">Alasan Penolakan (Wajib)</label>
+                    <textarea id="rejectReasonInput" name="rejection_reason" rows="3" required
+                              placeholder="Tuliskan alasan penolakan pengajuan..." class="textarea"></textarea>
+                </div>
             </div>
-            <div class="flex justify-end gap-2">
-                <button type="button" onclick="closeModal('rejectModal')" class="px-4 py-2 rounded-xl border border-slate-300 text-sm font-medium text-slate-700 hover:bg-slate-50">Batal</button>
-                <button type="submit" class="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-sm font-semibold">Konfirmasi Tolak</button>
+            <div class="modal__foot">
+                <button type="button" class="btn btn-secondary" data-modal-close>Batal</button>
+                <button type="submit" class="btn btn-danger">Konfirmasi Tolak</button>
             </div>
         </form>
     </div>
 </div>
 
-<!-- Modal Catat Pengembalian (dengan Biaya Operasional Perjalanan) -->
-<div id="returnModal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
-    <div class="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl space-y-4">
-        <div class="flex items-center justify-between">
-            <h3 class="text-lg font-bold text-slate-900">Catat Pengembalian &amp; Biaya Perjalanan</h3>
-            <button type="button" onclick="closeModal('returnModal')" class="text-slate-400 hover:text-slate-600">
-                <i data-lucide="x" class="w-5 h-5"></i>
+<!-- Modal Catat Pengembalian -->
+<div id="returnModal" class="modal" aria-hidden="true" role="dialog" aria-modal="true" aria-labelledby="returnModalTitle">
+    <div class="modal__panel modal__panel--lg">
+        <div class="modal__head">
+            <div>
+                <h3 id="returnModalTitle" class="modal__title">Catat Pengembalian &amp; Biaya Perjalanan</h3>
+                <p id="returnModalInfo" class="modal__sub"></p>
+            </div>
+            <button type="button" class="btn btn-ghost btn-xs" data-modal-close aria-label="Tutup">
+                <i data-lucide="x" class="ic"></i>
             </button>
         </div>
-        <p id="returnModalInfo" class="text-xs text-slate-500"></p>
-        <form id="returnModalForm" method="POST" action="" class="space-y-3.5">
+        <form id="returnModalForm" method="POST" action="">
             @csrf
-            <div>
-                <label class="block text-xs font-semibold text-slate-700 mb-1.5">Odometer Akhir (KM)</label>
-                <input id="returnOdometerInput" type="number" name="end_odometer" required
-                       class="w-full border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm focus:ring-2 focus:ring-blue-500 focus:outline-none">
+            <div class="modal__body">
+                <div class="field">
+                    <label for="returnOdometerInput" class="label">Odometer Akhir (KM)</label>
+                    <input id="returnOdometerInput" type="number" name="end_odometer" required class="input">
+                </div>
+                <div class="form-grid form-grid--2">
+                    <div class="field">
+                        <label class="label">Level BBM</label>
+                        <select name="fuel_level" class="select">
+                            <option value="full">Penuh (Full)</option>
+                            <option value="three_quarters">3/4 Tangki</option>
+                            <option value="half">1/2 Tangki</option>
+                            <option value="quarter">1/4 Tangki</option>
+                            <option value="empty">Kosong</option>
+                        </select>
+                    </div>
+                    <div class="field">
+                        <label class="label">Kondisi Fisik</label>
+                        <select name="condition_status" class="select">
+                            <option value="good">Baik</option>
+                            <option value="minor_damage">Rusak Ringan</option>
+                            <option value="major_damage">Rusak Berat</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="form-grid form-grid--3">
+                    <div class="field">
+                        <label class="label">Biaya BBM (Rp)</label>
+                        <input type="number" name="fuel_cost" value="0" min="0" step="1000" class="input">
+                    </div>
+                    <div class="field">
+                        <label class="label">Biaya Tol (Rp)</label>
+                        <input type="number" name="toll_cost" value="0" min="0" step="1000" class="input">
+                    </div>
+                    <div class="field">
+                        <label class="label">Biaya Lain (Rp)</label>
+                        <input type="number" name="other_cost" value="0" min="0" step="1000" class="input">
+                    </div>
+                </div>
+                <div class="field">
+                    <label class="label">Catatan Kondisi (Opsional)</label>
+                    <input type="text" name="notes" placeholder="Contoh: Unit bersih, struk tol terlampir" class="input">
+                </div>
             </div>
-            <div class="grid grid-cols-2 gap-3">
-                <div>
-                    <label class="block text-xs font-semibold text-slate-700 mb-1.5">Level BBM</label>
-                    <select name="fuel_level" class="w-full border border-slate-300 rounded-xl px-3 py-2.5 text-sm bg-white">
-                        <option value="full">Penuh (Full)</option>
-                        <option value="three_quarters">3/4 Tangki</option>
-                        <option value="half">1/2 Tangki</option>
-                        <option value="quarter">1/4 Tangki</option>
-                        <option value="empty">Kosong</option>
-                    </select>
-                </div>
-                <div>
-                    <label class="block text-xs font-semibold text-slate-700 mb-1.5">Kondisi Fisik</label>
-                    <select name="condition_status" class="w-full border border-slate-300 rounded-xl px-3 py-2.5 text-sm bg-white">
-                        <option value="good">Baik</option>
-                        <option value="minor_damage">Rusak Ringan</option>
-                        <option value="major_damage">Rusak Berat</option>
-                    </select>
-                </div>
-            </div>
-            <div class="grid grid-cols-3 gap-2.5">
-                <div>
-                    <label class="block text-[11px] font-semibold text-slate-700 mb-1">Biaya BBM (Rp)</label>
-                    <input type="number" name="fuel_cost" value="0" min="0" step="1000" class="w-full border border-slate-300 rounded-xl px-3 py-2 text-xs">
-                </div>
-                <div>
-                    <label class="block text-[11px] font-semibold text-slate-700 mb-1">Biaya Tol (Rp)</label>
-                    <input type="number" name="toll_cost" value="0" min="0" step="1000" class="w-full border border-slate-300 rounded-xl px-3 py-2 text-xs">
-                </div>
-                <div>
-                    <label class="block text-[11px] font-semibold text-slate-700 mb-1">Biaya Lain (Rp)</label>
-                    <input type="number" name="other_cost" value="0" min="0" step="1000" class="w-full border border-slate-300 rounded-xl px-3 py-2 text-xs">
-                </div>
-            </div>
-            <div>
-                <label class="block text-xs font-semibold text-slate-700 mb-1.5">Catatan Kondisi (Opsional)</label>
-                <input type="text" name="notes" placeholder="Contoh: Unit bersih, struk tol terlampir"
-                       class="w-full border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm">
-            </div>
-            <div class="flex justify-end gap-2 pt-2">
-                <button type="button" onclick="closeModal('returnModal')" class="px-4 py-2 rounded-xl border border-slate-300 text-sm font-medium text-slate-700 hover:bg-slate-50">Batal</button>
-                <button type="submit" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold">Simpan Pengembalian</button>
+            <div class="modal__foot">
+                <button type="button" class="btn btn-secondary" data-modal-close>Batal</button>
+                <button type="submit" class="btn btn-primary">Simpan Pengembalian</button>
             </div>
         </form>
     </div>
 </div>
 
 <!-- Modal Catat Servis Preventif -->
-<div id="maintenanceModal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
-    <div class="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl space-y-4">
-        <div class="flex items-center justify-between">
-            <h3 class="text-lg font-bold text-slate-900">Catat Servis Berkala</h3>
-            <button type="button" onclick="closeModal('maintenanceModal')" class="text-slate-400 hover:text-slate-600">
-                <i data-lucide="x" class="w-5 h-5"></i>
+<div id="maintenanceModal" class="modal" aria-hidden="true" role="dialog" aria-modal="true" aria-labelledby="maintenanceModalTitle">
+    <div class="modal__panel">
+        <div class="modal__head">
+            <div>
+                <h3 id="maintenanceModalTitle" class="modal__title">Catat Servis Berkala</h3>
+                <p id="maintenanceModalInfo" class="modal__sub"></p>
+            </div>
+            <button type="button" class="btn btn-ghost btn-xs" data-modal-close aria-label="Tutup">
+                <i data-lucide="x" class="ic"></i>
             </button>
         </div>
-        <p id="maintenanceModalInfo" class="text-xs text-slate-500"></p>
-        <form id="maintenanceModalForm" method="POST" action="" class="space-y-3.5">
+        <form id="maintenanceModalForm" method="POST" action="">
             @csrf
-            <div class="grid grid-cols-2 gap-3">
-                <div>
-                    <label class="block text-xs font-semibold text-slate-700 mb-1">Tanggal Servis</label>
-                    <input type="date" name="service_date" value="{{ now()->format('Y-m-d') }}" required
-                           class="w-full border border-slate-300 rounded-xl px-3 py-2 text-sm">
+            <div class="modal__body">
+                <div class="form-grid form-grid--2">
+                    <div class="field">
+                        <label class="label">Tanggal Servis</label>
+                        <input type="date" name="service_date" value="{{ now()->format('Y-m-d') }}" required class="input">
+                    </div>
+                    <div class="field">
+                        <label for="maintenanceOdoInput" class="label">Odometer Servis (KM)</label>
+                        <input id="maintenanceOdoInput" type="number" name="odometer_at_service" required class="input">
+                    </div>
                 </div>
-                <div>
-                    <label class="block text-xs font-semibold text-slate-700 mb-1">Odometer Servis (KM)</label>
-                    <input id="maintenanceOdoInput" type="number" name="odometer_at_service" required
-                           class="w-full border border-slate-300 rounded-xl px-3 py-2 text-sm">
+                <div class="field">
+                    <label class="label">Biaya Servis (Rp)</label>
+                    <input type="number" name="cost" value="850000" min="0" step="1000" required class="input">
                 </div>
+                <div class="field">
+                    <label class="label">Rincian Pekerjaan</label>
+                    <input type="text" name="description" required placeholder="Ganti oli mesin, filter udara & pengecekan rem" class="input">
+                </div>
+                <label class="check">
+                    <input type="checkbox" name="restore_available" value="1" checked>
+                    <span>Kembalikan status kendaraan ke Available setelah servis</span>
+                </label>
             </div>
-            <div>
-                <label class="block text-xs font-semibold text-slate-700 mb-1">Biaya Servis (Rp)</label>
-                <input type="number" name="cost" value="850000" min="0" step="1000" required
-                       class="w-full border border-slate-300 rounded-xl px-3.5 py-2 text-sm">
-            </div>
-            <div>
-                <label class="block text-xs font-semibold text-slate-700 mb-1">Rincian Pekerjaan</label>
-                <input type="text" name="description" required placeholder="Ganti oli mesin, filter udara & pengecekan rem"
-                       class="w-full border border-slate-300 rounded-xl px-3.5 py-2 text-sm">
-            </div>
-            <label class="flex items-center gap-2 text-xs text-slate-700">
-                <input type="checkbox" name="restore_available" value="1" checked class="rounded border-slate-300">
-                <span>Kembalikan status kendaraan ke Available setelah servis</span>
-            </label>
-            <div class="flex justify-end gap-2 pt-2">
-                <button type="button" onclick="closeModal('maintenanceModal')" class="px-4 py-2 rounded-xl border border-slate-300 text-sm">Batal</button>
-                <button type="submit" class="px-4 py-2 rounded-xl bg-slate-900 hover:bg-blue-700 text-white text-sm font-semibold">Simpan Servis</button>
+            <div class="modal__foot">
+                <button type="button" class="btn btn-secondary" data-modal-close>Batal</button>
+                <button type="submit" class="btn btn-dark">Simpan Servis</button>
             </div>
         </form>
     </div>
@@ -766,83 +871,71 @@
 
 @push('scripts')
 <script>
-    const divisionData = @json($divisionReport->values());
-    let chartInitialized = false;
+    var divisionData = @json($divisionReport->values());
+    var chartInitialized = false;
 
-    function switchAdminTab(tabName, btn) {
-        document.querySelectorAll('.admin-tab-panel').forEach(p => p.classList.add('hidden'));
-        document.getElementById('tab-' + tabName).classList.remove('hidden');
+    function initDivisionChart() {
+        if (chartInitialized) return;
+        var canvas = document.getElementById('divisionUsageChart');
+        if (!canvas) return;
+        chartInitialized = true;
 
-        document.querySelectorAll('.admin-tab-btn').forEach(b => {
-            b.classList.remove('border-blue-600', 'text-blue-600');
-            b.classList.add('border-transparent', 'text-slate-500');
-        });
-        btn.classList.remove('border-transparent', 'text-slate-500');
-        btn.classList.add('border-blue-600', 'text-blue-600');
-
-        if (tabName === 'reports' && !chartInitialized && window.Chart) {
-            chartInitialized = true;
-            const ctx = document.getElementById('divisionUsageChart').getContext('2d');
-            new Chart(ctx, {
-                type: 'bar',
-                data: {
-                    labels: divisionData.map(d => d.division_code),
-                    datasets: [{
-                        label: 'Total Durasi (Jam)',
-                        data: divisionData.map(d => d.total_hours),
-                        backgroundColor: ['#2563eb', '#0d9488', '#d97706', '#64748b'],
-                        borderRadius: 8
-                    }]
-                },
-                options: {
-                    responsive: true,
-                    maintainAspectRatio: false,
-                    plugins: { legend: { display: false } },
-                    scales: { y: { beginAtZero: true } }
-                }
-            });
-        }
+        window.NF.loadScript('https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js')
+            .then(function () {
+                if (!window.Chart) return;
+                new Chart(canvas.getContext('2d'), {
+                    type: 'bar',
+                    data: {
+                        labels: divisionData.map(function (d) { return d.division_code; }),
+                        datasets: [{
+                            label: 'Total Durasi (Jam)',
+                            data: divisionData.map(function (d) { return d.total_hours; }),
+                            backgroundColor: ['#1d4ed8', '#0e7490', '#d97706', '#475467'],
+                            borderRadius: 6,
+                            maxBarThickness: 44
+                        }]
+                    },
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        plugins: { legend: { display: false } },
+                        scales: {
+                            y: { beginAtZero: true, grid: { color: '#f2f4f7' } },
+                            x: { grid: { display: false } }
+                        }
+                    }
+                });
+            })
+            .catch(function () { chartInitialized = false; });
     }
 
-    function filterAdminRows(status, btn) {
-        document.querySelectorAll('.adm-filter-btn').forEach(b => {
-            b.className = 'adm-filter-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 text-slate-600 hover:bg-slate-200';
-        });
-        btn.className = 'adm-filter-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-900 text-white';
-
-        document.querySelectorAll('.adm-booking-row').forEach(row => {
-            const rowStatus = row.dataset.status;
-            const visible = status === 'all'
-                || (status === 'pending_admin_group' && ['pending', 'pending_admin_approval'].includes(rowStatus))
-                || rowStatus === status;
-            row.style.display = visible ? '' : 'none';
-        });
+    document.addEventListener('tab:shown', function (e) {
+        if (e.detail && e.detail.name === 'reports') initDivisionChart();
+    });
+    if (location.hash === '#reports') {
+        document.addEventListener('DOMContentLoaded', initDivisionChart);
     }
 
     function openRejectModal(actionUrl, code, destination) {
         document.getElementById('rejectModalForm').action = actionUrl;
-        document.getElementById('rejectModalInfo').textContent = `${code} — Tujuan: ${destination}`;
-        document.getElementById('rejectModal').classList.remove('hidden');
+        document.getElementById('rejectModalInfo').textContent = code + ' — Tujuan: ' + destination;
+        window.NF.openModal('rejectModal');
     }
 
     function openReturnModal(actionUrl, code, plate, currentOdo) {
         document.getElementById('returnModalForm').action = actionUrl;
-        document.getElementById('returnModalInfo').textContent = `${code} | ${plate} (Odometer saat ini: ${currentOdo.toLocaleString('id-ID')} km)`;
-        const input = document.getElementById('returnOdometerInput');
+        document.getElementById('returnModalInfo').textContent = code + ' · ' + plate + ' (Odometer saat ini: ' + currentOdo.toLocaleString('id-ID') + ' km)';
+        var input = document.getElementById('returnOdometerInput');
         input.min = String(currentOdo);
         input.value = String(currentOdo + 25);
-        document.getElementById('returnModal').classList.remove('hidden');
+        window.NF.openModal('returnModal');
     }
 
     function openMaintenanceModal(actionUrl, plate, currentOdo) {
         document.getElementById('maintenanceModalForm').action = actionUrl;
-        document.getElementById('maintenanceModalInfo').textContent = `Unit: ${plate} (Odometer tercatat: ${currentOdo.toLocaleString('id-ID')} km)`;
+        document.getElementById('maintenanceModalInfo').textContent = 'Unit: ' + plate + ' (Odometer tercatat: ' + currentOdo.toLocaleString('id-ID') + ' km)';
         document.getElementById('maintenanceOdoInput').value = String(currentOdo);
-        document.getElementById('maintenanceModal').classList.remove('hidden');
-    }
-
-    function closeModal(id) {
-        document.getElementById(id).classList.add('hidden');
+        window.NF.openModal('maintenanceModal');
     }
 </script>
 @endpush

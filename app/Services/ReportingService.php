@@ -9,6 +9,7 @@ use App\Models\Division;
 use App\Models\MaintenanceRecord;
 use App\Models\Vehicle;
 use Carbon\Carbon;
+use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Support\Collection as SupportCollection;
 
 class ReportingService
@@ -237,15 +238,21 @@ class ReportingService
      * @param  Carbon  $monthStart  Awal bulan laporan.
      * @param  Carbon  $monthEnd  Awal bulan berikutnya (eksklusif).
      * @param  float  $availableHours  Kapasitas jam operasional per unit per bulan.
+     * @param  SupportCollection<int, array<string, mixed>>|null  $precomputedVehicleReport  Laporan utilisasi
+     *         seluruh kendaraan (tanpa filter cabang) yang sudah dihitung sebelumnya, agar tidak query ulang.
+     * @param  EloquentCollection<int, Branch>|null  $branches  Daftar cabang yang sudah dimuat sebelumnya.
      * @return SupportCollection<int, array<string, mixed>>
      */
     public function getBranchComparisonReport(
         Carbon $monthStart,
         Carbon $monthEnd,
-        float $availableHours = self::MONTHLY_STANDARD_HOURS
+        float $availableHours = self::MONTHLY_STANDARD_HOURS,
+        ?SupportCollection $precomputedVehicleReport = null,
+        ?EloquentCollection $branches = null
     ): SupportCollection {
-        $branches = Branch::query()->orderBy('code')->get();
-        $allVehicleReport = $this->getMonthlyUtilizationReport($monthStart, $monthEnd, $availableHours, null);
+        $branches ??= Branch::query()->orderBy('code')->get();
+        $allVehicleReport = $precomputedVehicleReport
+            ?? $this->getMonthlyUtilizationReport($monthStart, $monthEnd, $availableHours, null);
 
         return $branches->map(function (Branch $branch) use ($allVehicleReport): array {
             $branchRows = $allVehicleReport->where('branch_id', $branch->id);
@@ -281,18 +288,23 @@ class ReportingService
      * @param  int|null  $branchId  Filter cabang opsional.
      * @param  Carbon|null  $referenceDate  Tanggal referensi pengecekan.
      * @param  int  $withinDays  Ambang hari peringatan dokumen (default 30 hari).
+     * @param  EloquentCollection<int, Vehicle>|null  $preloadedVehicles  Kendaraan (beserta relasi branch)
+     *         yang sudah dimuat sebelumnya dengan filter cabang yang sama, agar tidak query ulang.
      * @return SupportCollection<int, array<string, mixed>>
      */
     public function getMaintenanceAndDocumentAlerts(
         ?int $branchId = null,
         ?Carbon $referenceDate = null,
-        int $withinDays = 30
+        int $withinDays = 30,
+        ?EloquentCollection $preloadedVehicles = null
     ): SupportCollection {
-        $vehicles = Vehicle::query()
-            ->with('branch')
-            ->when($branchId !== null, fn ($q) => $q->where('branch_id', $branchId))
-            ->orderBy('plate_number')
-            ->get();
+        $vehicles = $preloadedVehicles !== null
+            ? $preloadedVehicles->sortBy('plate_number')->values()
+            : Vehicle::query()
+                ->with('branch')
+                ->when($branchId !== null, fn ($q) => $q->where('branch_id', $branchId))
+                ->orderBy('plate_number')
+                ->get();
 
         $alerts = [];
 
