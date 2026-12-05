@@ -4,218 +4,293 @@
 
 @section('content')
 @php
-    $activeTrips = $trips->where('status', 'approved')->count();
-    $completedTrips = $trips->where('status', 'completed')->count();
+    $activeTrips    = $tripStats['active'] ?? 0;
+    $completedTrips = $tripStats['completed'] ?? 0;
+    $activeTripItems = $trips instanceof \Illuminate\Pagination\LengthAwarePaginator
+        ? $trips->getCollection()->where('status', 'approved')
+        : $trips->where('status', 'approved');
 @endphp
 
-<!-- Driver Profile & License Status Banner -->
-<section class="bg-gradient-to-r from-slate-900 via-cyan-950 to-slate-900 rounded-2xl p-6 text-white shadow-sm">
-    <div class="flex flex-col md:flex-row md:items-center justify-between gap-5">
-        <div class="space-y-1.5">
-            <span class="inline-flex items-center gap-1.5 text-xs font-semibold text-cyan-300 uppercase tracking-wider">
-                <i data-lucide="compass" class="w-3.5 h-3.5"></i>
-                Portal Pengemudi Pool
-                @if($driver?->branch)
-                    &bull; {{ $driver->branch->name }} ({{ $driver->branch->code }})
-                @endif
-            </span>
-            <h1 class="text-2xl font-bold tracking-tight">{{ auth()->user()->name }}</h1>
-            @if($driver)
-                <div class="flex flex-wrap items-center gap-2 text-xs text-slate-300 pt-1">
-                    <span class="px-2.5 py-0.5 rounded-md bg-white/10 font-mono font-semibold text-white">
-                        {{ $driver->license_type }} &bull; {{ $driver->license_number }}
-                    </span>
-                    <span>Berlaku s.d. <strong>{{ $driver->license_expiry->format('d M Y') }}</strong></span>
-                    <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold uppercase {{ $driver->status === 'on_duty' ? 'bg-amber-400/20 text-amber-200' : 'bg-emerald-400/20 text-emerald-200' }}">
-                        {{ $driver->status }}
-                    </span>
-                </div>
+<!-- Driver Profile & License Header -->
+<div class="page-head">
+    <div>
+        <div class="page-head__eyebrow">
+            <i data-lucide="compass" class="ic ic-xs text-cyan"></i>
+            <span>Portal Pengemudi Pool</span>
+            @if($driver?->branch)
+                <span>&bull;</span>
+                <span>{{ $driver->branch->name }} ({{ $driver->branch->code }})</span>
             @endif
         </div>
-        <div class="grid grid-cols-2 gap-3 shrink-0">
-            <div class="bg-white/10 border border-white/10 rounded-xl px-4 py-3 text-center">
-                <p class="text-xl font-extrabold text-cyan-300">{{ $activeTrips }}</p>
-                <p class="text-[11px] text-slate-300">Jadwal Aktif</p>
+        <h1 class="page-title">{{ auth()->user()->name }}</h1>
+        @if($driver)
+            <div class="row wrap mt-8" style="gap:8px">
+                <span class="plate">{{ $driver->license_type }} &bull; {{ $driver->license_number }}</span>
+                <span class="xs muted">Berlaku s.d. <strong class="strong">{{ $driver->license_expiry->format('d M Y') }}</strong></span>
+                <span class="badge {{ $driver->status === 'on_duty' ? 'badge-amber' : ($driver->status === 'available' ? 'badge-green' : 'badge-gray') }}">
+                    {{ $driver->status === 'on_duty' ? 'Sedang Bertugas' : ($driver->status === 'available' ? 'Siap Tugas' : $driver->status) }}
+                </span>
             </div>
-            <div class="bg-white/10 border border-white/10 rounded-xl px-4 py-3 text-center">
-                <p class="text-xl font-extrabold text-emerald-300">{{ $completedTrips }}</p>
-                <p class="text-[11px] text-slate-300">Selesai</p>
-            </div>
+        @endif
+    </div>
+
+    <div class="stat-inline">
+        <div class="stat-chip">
+            <span>Jadwal Aktif</span>
+            <strong class="text-cyan">{{ $activeTrips }}</strong>
         </div>
+        <div class="stat-chip">
+            <span>Selesai</span>
+            <strong class="text-green">{{ $completedTrips }}</strong>
+        </div>
+    </div>
+</div>
+
+<!-- Active Trip Action Cards (Mobile-Friendly 1-Tap Check-Out / Check-In) -->
+@if($activeTripItems->isNotEmpty())
+<section class="stack-sm">
+    <div class="row between">
+        <h2 class="sm bold">Penugasan Aktif Saat Ini ({{ $activeTripItems->count() }})</h2>
+        <span class="xs muted">Catat KM awal saat berangkat &amp; KM akhir saat tiba</span>
+    </div>
+    <div class="grid-cards">
+        @foreach($activeTripItems as $trip)
+        @php $isOnTrip = (bool) $trip->checkoutLog; @endphp
+        <article class="trip-card {{ $isOnTrip ? 'is-ontrip' : '' }}">
+            <div class="row between">
+                <span class="plate">{{ $trip->vehicle->plate_number }}</span>
+                @if($isOnTrip)
+                    <span class="badge badge-cyan">ON TRIP &bull; KM {{ number_format($trip->checkoutLog->odometer_start) }}</span>
+                @else
+                    <span class="badge badge-blue">Siap Berangkat</span>
+                @endif
+            </div>
+
+            <div>
+                <p class="strong sm">{{ $trip->destination }}</p>
+                <p class="xs muted mt-4">{{ $trip->purpose }}</p>
+            </div>
+
+            <div class="meta">
+                <span><i data-lucide="car" class="ic ic-xs"></i> {{ $trip->vehicle->name }}</span>
+                <span><i data-lucide="user" class="ic ic-xs"></i> {{ $trip->user->name }}</span>
+                <span><i data-lucide="clock" class="ic ic-xs"></i> {{ $trip->start_time->format('d M, H:i') }} – {{ $trip->end_time->format('H:i') }}</span>
+            </div>
+
+            <div>
+                @if(!$isOnTrip)
+                    <button type="button"
+                            onclick="openCheckOutModal('{{ route('driver.trips.checkout', $trip) }}', '{{ $trip->booking_code }}', '{{ $trip->vehicle->plate_number }}', {{ $trip->vehicle->current_odometer }})"
+                            class="btn btn-cyan btn-block">
+                        <i data-lucide="play" class="ic ic-sm"></i>
+                        Check-Out (Catat KM Awal)
+                    </button>
+                @else
+                    <button type="button"
+                            onclick="openCheckInModal('{{ route('driver.trips.checkin', $trip) }}', '{{ $trip->booking_code }}', '{{ $trip->vehicle->plate_number }}', {{ $trip->checkoutLog->odometer_start }})"
+                            class="btn btn-success btn-block">
+                        <i data-lucide="flag" class="ic ic-sm"></i>
+                        Check-In (Selesai &amp; Biaya)
+                    </button>
+                @endif
+            </div>
+        </article>
+        @endforeach
     </div>
 </section>
+@endif
 
-<!-- Assigned Trips Table -->
-<section class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-    <div class="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
+<!-- All Assigned Trips Table -->
+<section class="card">
+    <div class="card__head">
         <div>
-            <h2 class="text-base font-bold text-slate-900">Jadwal Penugasan Perjalanan</h2>
-            <p class="text-xs text-slate-500">Lakukan Check-Out saat keberangkatan (catat KM awal) dan Check-In saat kembali.</p>
+            <h2 class="card__title">
+                <i data-lucide="calendar-days" class="ic ic-sm muted"></i>
+                Daftar Penugasan Perjalanan
+            </h2>
+            <p class="card__sub">Lakukan Check-Out saat keberangkatan dan Check-In saat kembali ke pool.</p>
+        </div>
+        <div class="row wrap">
+            <div class="search">
+                <i data-lucide="search" class="ic ic-xs"></i>
+                <input type="search" class="input" placeholder="Cari kode, plat, tujuan..." data-search-table="driverTripsTable" aria-label="Cari perjalanan">
+            </div>
+            <div class="seg" data-filter-table="driverTripsTable">
+                <button type="button" data-filter="all" class="is-active">Semua</button>
+                <button type="button" data-filter="approved">Aktif</button>
+                <button type="button" data-filter="completed">Selesai</button>
+            </div>
         </div>
     </div>
 
-    <div class="overflow-x-auto">
-        <table class="w-full text-sm text-left min-w-[820px]">
-            <thead class="bg-slate-50 text-slate-500 text-xs uppercase border-b border-slate-200">
+    <div class="table-wrap">
+        <table class="table table--stack" id="driverTripsTable">
+            <thead>
                 <tr>
-                    <th class="px-6 py-3.5 font-semibold">Kode</th>
-                    <th class="px-6 py-3.5 font-semibold">Unit Kendaraan</th>
-                    <th class="px-6 py-3.5 font-semibold">Pemohon &amp; Divisi</th>
-                    <th class="px-6 py-3.5 font-semibold">Jadwal &amp; Tujuan</th>
-                    <th class="px-6 py-3.5 font-semibold">Status</th>
-                    <th class="px-6 py-3.5 font-semibold text-right">Aksi Pengemudi</th>
+                    <th>Kode</th>
+                    <th>Unit Kendaraan</th>
+                    <th>Pemohon &amp; Divisi</th>
+                    <th>Jadwal &amp; Tujuan</th>
+                    <th>Status</th>
+                    <th class="actions">Aksi</th>
                 </tr>
             </thead>
-            <tbody class="divide-y divide-slate-100">
+            <tbody>
                 @forelse($trips as $trip)
-                <tr class="hover:bg-slate-50/80">
-                    <td class="px-6 py-4 font-mono text-xs font-bold text-slate-900">{{ $trip->booking_code }}</td>
-                    <td class="px-6 py-4">
-                        <span class="font-mono text-xs font-bold text-slate-900">{{ $trip->vehicle->plate_number }}</span>
-                        <span class="block text-xs text-slate-500">{{ $trip->vehicle->name }}</span>
-                        <span class="block text-[11px] text-slate-400">Odometer: {{ number_format($trip->vehicle->current_odometer) }} km</span>
+                <tr data-status="{{ $trip->status }}">
+                    <td data-label="Kode" class="mono strong">{{ $trip->booking_code }}</td>
+                    <td data-label="Kendaraan">
+                        <span class="plate">{{ $trip->vehicle->plate_number }}</span>
+                        <span class="cell-sub">{{ $trip->vehicle->name }} &bull; {{ number_format($trip->vehicle->current_odometer) }} km</span>
                     </td>
-                    <td class="px-6 py-4 text-xs">
-                        <span class="font-semibold text-slate-900">{{ $trip->user->name }}</span>
-                        <span class="block text-slate-500">{{ $trip->division->name }}</span>
+                    <td data-label="Pemohon">
+                        <span class="cell-main xs">{{ $trip->user->name }}</span>
+                        <span class="cell-sub">{{ $trip->division->name }}</span>
                     </td>
-                    <td class="px-6 py-4 text-xs">
-                        <span class="font-medium text-slate-800">{{ $trip->start_time->format('d M Y H:i') }} – {{ $trip->end_time->format('d M Y H:i') }}</span>
-                        <span class="block text-slate-600 font-medium">{{ $trip->destination }}</span>
-                        <span class="block text-slate-400">{{ $trip->purpose }}</span>
+                    <td data-label="Jadwal & Tujuan">
+                        <span class="cell-main xs">{{ $trip->destination }}</span>
+                        <span class="cell-sub">{{ $trip->start_time->format('d M Y, H:i') }} – {{ $trip->end_time->format('d M, H:i') }}</span>
+                        <span class="cell-sub subtle max-w-xs truncate">{{ $trip->purpose }}</span>
                     </td>
-                    <td class="px-6 py-4">
+                    <td data-label="Status">
                         @if($trip->status === 'approved' && $trip->checkoutLog)
-                            <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-cyan-50 text-cyan-700 border border-cyan-200">
-                                ON TRIP (KM {{ number_format($trip->checkoutLog->odometer_start) }})
-                            </span>
+                            <span class="badge badge-cyan">ON TRIP (KM {{ number_format($trip->checkoutLog->odometer_start) }})</span>
+                        @elseif($trip->status === 'approved')
+                            <span class="badge badge-blue">Siap Berangkat</span>
+                        @elseif($trip->status === 'completed')
+                            <span class="badge badge-green">Selesai</span>
                         @else
-                            <span class="inline-flex px-2.5 py-1 rounded-full text-[11px] font-semibold uppercase border {{ $trip->status === 'approved' ? 'bg-blue-50 text-blue-700 border-blue-200' : ($trip->status === 'completed' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-amber-50 text-amber-700 border-amber-200') }}">
-                                {{ $trip->status }}
-                            </span>
+                            <span class="badge badge-amber">{{ $trip->status }}</span>
                         @endif
                     </td>
-                    <td class="px-6 py-4 text-right">
+                    <td class="actions" data-label="Aksi">
                         @if($trip->status === 'approved' && !$trip->checkoutLog)
                             <button type="button"
                                     onclick="openCheckOutModal('{{ route('driver.trips.checkout', $trip) }}', '{{ $trip->booking_code }}', '{{ $trip->vehicle->plate_number }}', {{ $trip->vehicle->current_odometer }})"
-                                    class="inline-flex items-center gap-1.5 bg-cyan-600 hover:bg-cyan-700 text-white px-3.5 py-1.5 rounded-lg text-xs font-semibold">
-                                <i data-lucide="play" class="w-3.5 h-3.5"></i> Check-Out (KM Awal)
+                                    class="btn btn-cyan btn-sm">
+                                <i data-lucide="play" class="ic ic-xs"></i> Check-Out
                             </button>
                         @elseif($trip->status === 'approved' && $trip->checkoutLog)
                             <button type="button"
                                     onclick="openCheckInModal('{{ route('driver.trips.checkin', $trip) }}', '{{ $trip->booking_code }}', '{{ $trip->vehicle->plate_number }}', {{ $trip->checkoutLog->odometer_start }})"
-                                    class="inline-flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white px-3.5 py-1.5 rounded-lg text-xs font-semibold">
-                                <i data-lucide="flag" class="w-3.5 h-3.5"></i> Check-In (Selesai)
+                                    class="btn btn-success btn-sm">
+                                <i data-lucide="flag" class="ic ic-xs"></i> Check-In
                             </button>
                         @elseif($trip->returnLog)
-                            <span class="text-xs font-semibold text-emerald-700">+{{ number_format($trip->returnLog->distance_km) }} km</span>
+                            <span class="badge badge-plain badge-green">+{{ number_format($trip->returnLog->distance_km) }} km</span>
                         @else
-                            <span class="text-xs text-slate-400">Menunggu Approval</span>
+                            <span class="xs muted">Menunggu Approval</span>
                         @endif
                     </td>
                 </tr>
                 @empty
-                <tr>
-                    <td colspan="6" class="px-6 py-10 text-center text-slate-500 text-sm">
-                        Belum ada jadwal penugasan perjalanan untuk Anda.
-                    </td>
+                <tr class="empty-row">
+                    <td colspan="6">Belum ada jadwal penugasan perjalanan untuk Anda.</td>
                 </tr>
                 @endforelse
+                <tr class="empty-row" data-filter-empty hidden>
+                    <td colspan="6">Tidak ada perjalanan yang cocok dengan filter.</td>
+                </tr>
             </tbody>
         </table>
     </div>
+
+    @include('partials.pagination', ['paginator' => $trips])
 </section>
 
 <!-- Check-Out Modal -->
-<div id="checkOutModal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
-    <div class="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl space-y-4">
-        <div class="flex items-center justify-between">
-            <h3 class="text-lg font-bold text-slate-900">Check-Out Keberangkatan</h3>
-            <button type="button" onclick="document.getElementById('checkOutModal').classList.add('hidden')" class="text-slate-400 hover:text-slate-600">
-                <i data-lucide="x" class="w-5 h-5"></i>
+<div id="checkOutModal" class="modal" aria-hidden="true" role="dialog" aria-modal="true" aria-labelledby="checkOutTitle">
+    <div class="modal__panel">
+        <div class="modal__head">
+            <div>
+                <h3 id="checkOutTitle" class="modal__title">Check-Out Keberangkatan</h3>
+                <p id="checkOutInfo" class="modal__sub"></p>
+            </div>
+            <button type="button" class="btn btn-ghost btn-xs" data-modal-close aria-label="Tutup">
+                <i data-lucide="x" class="ic"></i>
             </button>
         </div>
-        <p id="checkOutInfo" class="text-xs text-slate-500"></p>
-        <form id="checkOutForm" method="POST" action="" class="space-y-4">
+        <form id="checkOutForm" method="POST" action="">
             @csrf
-            <div>
-                <label class="block text-xs font-semibold text-slate-700 mb-1.5">Odometer Awal (KM)</label>
-                <input id="checkOutOdoInput" type="number" name="start_odometer" required
-                       class="w-full border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm">
+            <div class="modal__body">
+                <div class="field">
+                    <label for="checkOutOdoInput" class="label">Odometer Awal (KM)</label>
+                    <input id="checkOutOdoInput" type="number" name="start_odometer" required class="input">
+                </div>
+                <div class="field">
+                    <label for="checkOutNotes" class="label">Catatan Awal (Opsional)</label>
+                    <input id="checkOutNotes" type="text" name="notes" placeholder="Kondisi unit siap jalan..." class="input">
+                </div>
             </div>
-            <div>
-                <label class="block text-xs font-semibold text-slate-700 mb-1.5">Catatan Awal (Opsional)</label>
-                <input type="text" name="notes" placeholder="Kondisi unit siap jalan..."
-                       class="w-full border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm">
-            </div>
-            <div class="flex justify-end gap-2">
-                <button type="button" onclick="document.getElementById('checkOutModal').classList.add('hidden')" class="px-4 py-2 rounded-xl border border-slate-300 text-sm">Batal</button>
-                <button type="submit" class="px-4 py-2 rounded-xl bg-cyan-600 hover:bg-cyan-700 text-white text-sm font-semibold">Mulai Perjalanan</button>
+            <div class="modal__foot">
+                <button type="button" class="btn btn-secondary" data-modal-close>Batal</button>
+                <button type="submit" class="btn btn-cyan">Mulai Perjalanan</button>
             </div>
         </form>
     </div>
 </div>
 
 <!-- Check-In Modal -->
-<div id="checkInModal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
-    <div class="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl space-y-4">
-        <div class="flex items-center justify-between">
-            <h3 class="text-lg font-bold text-slate-900">Check-In Pengembalian Kendaraan</h3>
-            <button type="button" onclick="document.getElementById('checkInModal').classList.add('hidden')" class="text-slate-400 hover:text-slate-600">
-                <i data-lucide="x" class="w-5 h-5"></i>
+<div id="checkInModal" class="modal" aria-hidden="true" role="dialog" aria-modal="true" aria-labelledby="checkInTitle">
+    <div class="modal__panel modal__panel--lg">
+        <div class="modal__head">
+            <div>
+                <h3 id="checkInTitle" class="modal__title">Check-In Pengembalian Kendaraan</h3>
+                <p id="checkInInfo" class="modal__sub"></p>
+            </div>
+            <button type="button" class="btn btn-ghost btn-xs" data-modal-close aria-label="Tutup">
+                <i data-lucide="x" class="ic"></i>
             </button>
         </div>
-        <p id="checkInInfo" class="text-xs text-slate-500"></p>
-        <form id="checkInForm" method="POST" action="" class="space-y-3.5">
+        <form id="checkInForm" method="POST" action="">
             @csrf
-            <div>
-                <label class="block text-xs font-semibold text-slate-700 mb-1.5">Odometer Akhir (KM)</label>
-                <input id="checkInOdoInput" type="number" name="end_odometer" required
-                       class="w-full border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm">
+            <div class="modal__body">
+                <div class="field">
+                    <label for="checkInOdoInput" class="label">Odometer Akhir (KM)</label>
+                    <input id="checkInOdoInput" type="number" name="end_odometer" required class="input">
+                </div>
+                <div class="form-grid form-grid--2">
+                    <div class="field">
+                        <label class="label">Level BBM</label>
+                        <select name="fuel_level" class="select">
+                            <option value="full">Penuh (Full)</option>
+                            <option value="three_quarters">3/4 Tangki</option>
+                            <option value="half">1/2 Tangki</option>
+                            <option value="quarter">1/4 Tangki</option>
+                            <option value="empty">Kosong</option>
+                        </select>
+                    </div>
+                    <div class="field">
+                        <label class="label">Kondisi Fisik</label>
+                        <select name="condition_status" class="select">
+                            <option value="good">Baik</option>
+                            <option value="minor_damage">Rusak Ringan</option>
+                            <option value="major_damage">Rusak Berat</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="form-grid form-grid--3">
+                    <div class="field">
+                        <label class="label">Biaya BBM (Rp)</label>
+                        <input type="number" name="fuel_cost" value="0" min="0" step="1000" class="input">
+                    </div>
+                    <div class="field">
+                        <label class="label">Biaya Tol (Rp)</label>
+                        <input type="number" name="toll_cost" value="0" min="0" step="1000" class="input">
+                    </div>
+                    <div class="field">
+                        <label class="label">Biaya Lain (Rp)</label>
+                        <input type="number" name="other_cost" value="0" min="0" step="1000" class="input">
+                    </div>
+                </div>
+                <div class="field">
+                    <label class="label">Catatan Kondisi</label>
+                    <input type="text" name="notes" placeholder="Catatan perjalanan / kondisi akhir..." class="input">
+                </div>
             </div>
-            <div class="grid grid-cols-2 gap-3">
-                <div>
-                    <label class="block text-xs font-semibold text-slate-700 mb-1.5">Level BBM</label>
-                    <select name="fuel_level" class="w-full border border-slate-300 rounded-xl px-3 py-2.5 text-sm bg-white">
-                        <option value="full">Penuh (Full)</option>
-                        <option value="three_quarters">3/4 Tangki</option>
-                        <option value="half">1/2 Tangki</option>
-                        <option value="quarter">1/4 Tangki</option>
-                        <option value="empty">Kosong</option>
-                    </select>
-                </div>
-                <div>
-                    <label class="block text-xs font-semibold text-slate-700 mb-1.5">Kondisi Fisik</label>
-                    <select name="condition_status" class="w-full border border-slate-300 rounded-xl px-3 py-2.5 text-sm bg-white">
-                        <option value="good">Baik</option>
-                        <option value="minor_damage">Rusak Ringan</option>
-                        <option value="major_damage">Rusak Berat</option>
-                    </select>
-                </div>
-            </div>
-            <div class="grid grid-cols-3 gap-2.5">
-                <div>
-                    <label class="block text-[11px] font-semibold text-slate-700 mb-1">Biaya BBM (Rp)</label>
-                    <input type="number" name="fuel_cost" value="0" min="0" step="1000" class="w-full border border-slate-300 rounded-xl px-3 py-2 text-xs">
-                </div>
-                <div>
-                    <label class="block text-[11px] font-semibold text-slate-700 mb-1">Biaya Tol (Rp)</label>
-                    <input type="number" name="toll_cost" value="0" min="0" step="1000" class="w-full border border-slate-300 rounded-xl px-3 py-2 text-xs">
-                </div>
-                <div>
-                    <label class="block text-[11px] font-semibold text-slate-700 mb-1">Biaya Lain (Rp)</label>
-                    <input type="number" name="other_cost" value="0" min="0" step="1000" class="w-full border border-slate-300 rounded-xl px-3 py-2 text-xs">
-                </div>
-            </div>
-            <div>
-                <label class="block text-xs font-semibold text-slate-700 mb-1.5">Catatan Kondisi</label>
-                <input type="text" name="notes" placeholder="Catatan perjalanan / kondisi akhir..."
-                       class="w-full border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm">
-            </div>
-            <div class="flex justify-end gap-2 pt-2">
-                <button type="button" onclick="document.getElementById('checkInModal').classList.add('hidden')" class="px-4 py-2 rounded-xl border border-slate-300 text-sm">Batal</button>
-                <button type="submit" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold">Simpan Check-In</button>
+            <div class="modal__foot">
+                <button type="button" class="btn btn-secondary" data-modal-close>Batal</button>
+                <button type="submit" class="btn btn-success">Simpan Check-In</button>
             </div>
         </form>
     </div>
@@ -226,20 +301,20 @@
 <script>
     function openCheckOutModal(url, code, plate, odo) {
         document.getElementById('checkOutForm').action = url;
-        document.getElementById('checkOutInfo').textContent = `${code} | ${plate} (Odometer tercatat: ${odo.toLocaleString('id-ID')} km)`;
-        const input = document.getElementById('checkOutOdoInput');
+        document.getElementById('checkOutInfo').textContent = code + ' · ' + plate + ' (Odometer tercatat: ' + odo.toLocaleString('id-ID') + ' km)';
+        var input = document.getElementById('checkOutOdoInput');
         input.min = String(odo);
         input.value = String(odo);
-        document.getElementById('checkOutModal').classList.remove('hidden');
+        window.NF.openModal('checkOutModal');
     }
 
     function openCheckInModal(url, code, plate, startOdo) {
         document.getElementById('checkInForm').action = url;
-        document.getElementById('checkInInfo').textContent = `${code} | ${plate} (KM Awal: ${startOdo.toLocaleString('id-ID')} km)`;
-        const input = document.getElementById('checkInOdoInput');
+        document.getElementById('checkInInfo').textContent = code + ' · ' + plate + ' (KM Awal: ' + startOdo.toLocaleString('id-ID') + ' km)';
+        var input = document.getElementById('checkInOdoInput');
         input.min = String(startOdo);
         input.value = String(startOdo + 30);
-        document.getElementById('checkInModal').classList.remove('hidden');
+        window.NF.openModal('checkInModal');
     }
 </script>
 @endpush

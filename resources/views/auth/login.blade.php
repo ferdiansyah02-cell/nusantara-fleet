@@ -3,195 +3,177 @@
 @section('title', 'Masuk Sistem Armada')
 
 @section('fullpage')
-<div class="min-h-screen grid grid-cols-1 lg:grid-cols-12">
-    <!-- Left Brand Hero Panel -->
-    <div class="hidden lg:flex lg:col-span-6 xl:col-span-7 relative bg-slate-900 text-white flex-col justify-between p-12 overflow-hidden">
-        <div class="absolute inset-0 bg-gradient-to-br from-slate-900 via-blue-950 to-slate-900"></div>
-        <div class="absolute -top-24 -right-24 w-96 h-96 bg-blue-600/20 rounded-full blur-3xl"></div>
-        <div class="absolute -bottom-24 -left-24 w-96 h-96 bg-indigo-600/20 rounded-full blur-3xl"></div>
-
-        <div class="relative z-10 flex items-center gap-3">
-            <div class="w-11 h-11 rounded-2xl bg-gradient-to-br from-blue-500 to-indigo-600 flex items-center justify-center shadow-lg shadow-blue-500/30">
-                <i data-lucide="truck" class="w-6 h-6 text-white"></i>
-            </div>
-            <div>
-                <p class="font-bold text-lg tracking-tight">PT. Nusantara Logistik</p>
-                <p class="text-xs text-blue-200/80">Enterprise Multi-Branch Fleet Management System</p>
-            </div>
+<div class="auth">
+    <!-- Left Executive Brand Panel -->
+    <aside class="auth__aside">
+        <div class="brand">
+            <span class="brand__mark" aria-hidden="true">
+                <i data-lucide="truck" class="ic"></i>
+            </span>
+            <span>
+                <span class="brand__name" style="color:#fff">PT. Nusantara Logistik</span>
+                <span class="brand__sub">Enterprise Fleet Management System</span>
+            </span>
         </div>
 
-        <div class="relative z-10 max-w-xl space-y-6">
-            <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-blue-500/15 border border-blue-400/30 text-blue-200 text-xs font-medium">
-                <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
+        <div>
+            <span class="badge badge-plain" style="background:rgba(255,255,255,.1);color:#c7d2fe;border-color:rgba(255,255,255,.16);margin-bottom:16px">
                 5 Cabang Nasional &bull; Persetujuan Berjenjang &bull; Driver Pool
-            </div>
-            <h1 class="text-4xl font-extrabold tracking-tight leading-tight">
-                Kendalikan operasional armada lintas cabang secara presisi.
+            </span>
+            <h1 class="auth__headline">
+                Operasional armada lintas cabang yang tertib, cepat, dan terukur.
             </h1>
-            <p class="text-slate-300 text-sm leading-relaxed">
-                Platform terpadu untuk penjadwalan bebas bentrok (kendaraan &amp; pengemudi), persetujuan berjenjang Kepala Divisi, pemantauan servis preventif berbasis odometer, serta analitik Cost per KM lintas cabang.
+            <p class="auth__lead">
+                Platform terpadu untuk penjadwalan bebas bentrok kendaraan &amp; pengemudi, persetujuan berjenjang Kepala Divisi, pemantauan servis preventif odometer, serta analitik Cost per KM.
             </p>
 
-            <div class="grid grid-cols-3 gap-4 pt-2">
-                <div class="bg-white/5 border border-white/10 rounded-xl p-4 backdrop-blur-sm">
-                    <i data-lucide="git-branch" class="w-5 h-5 text-emerald-400 mb-2"></i>
-                    <p class="text-xs font-semibold text-white">Multi-Cabang &amp; Kadiv</p>
-                    <p class="text-[11px] text-slate-400 mt-0.5">Scoping 5 cabang &amp; 2-level approval</p>
+            <div class="auth__features">
+                <div class="auth__feature">
+                    <i data-lucide="git-branch" class="ic" style="color:#34d399"></i>
+                    <strong>Multi-Cabang</strong>
+                    <span>Scoping 5 cabang &amp; approval 2 tahap</span>
                 </div>
-                <div class="bg-white/5 border border-white/10 rounded-xl p-4 backdrop-blur-sm">
-                    <i data-lucide="wrench" class="w-5 h-5 text-amber-400 mb-2"></i>
-                    <p class="text-xs font-semibold text-white">Preventive Service</p>
-                    <p class="text-[11px] text-slate-400 mt-0.5">Alert odometer &amp; jatuh tempo STNK/KIR</p>
+                <div class="auth__feature">
+                    <i data-lucide="wrench" class="ic" style="color:#fbbf24"></i>
+                    <strong>Servis Preventif</strong>
+                    <span>Alert odometer &amp; jatuh tempo STNK/KIR</span>
                 </div>
-                <div class="bg-white/5 border border-white/10 rounded-xl p-4 backdrop-blur-sm">
-                    <i data-lucide="bar-chart-3" class="w-5 h-5 text-indigo-400 mb-2"></i>
-                    <p class="text-xs font-semibold text-white">Cost per KM</p>
-                    <p class="text-[11px] text-slate-400 mt-0.5">Analitik biaya &amp; rekomendasi unit</p>
+                <div class="auth__feature">
+                    <i data-lucide="bar-chart-3" class="ic" style="color:#818cf8"></i>
+                    <strong>Cost per KM</strong>
+                    <span>Analitik biaya &amp; rekomendasi unit</span>
                 </div>
             </div>
         </div>
 
-        <div class="relative z-10 text-xs text-slate-400">
+        <p class="xs" style="color:#94a3b8">
             &copy; {{ date('Y') }} PT. Nusantara Logistik &bull; Jakarta &bull; Bandung &bull; Surabaya &bull; Semarang &bull; Medan
-        </div>
-    </div>
+        </p>
+    </aside>
 
-    <!-- Right Login Form Panel -->
-    <div class="lg:col-span-6 xl:col-span-5 flex items-center justify-center p-6 sm:p-10 bg-slate-50">
-        <div class="w-full max-w-md space-y-6">
-            <div class="lg:hidden flex items-center gap-3 mb-2">
-                <div class="w-10 h-10 rounded-xl bg-blue-600 flex items-center justify-center text-white">
-                    <i data-lucide="truck" class="w-5 h-5"></i>
-                </div>
-                <div>
-                    <p class="font-bold text-slate-900">PT. Nusantara Logistik</p>
-                    <p class="text-xs text-slate-500">Sistem Armada Operasional</p>
+    <!-- Right Clean Login Form -->
+    <main class="auth__main">
+        <div class="auth__panel stack">
+            <div class="show-mobile">
+                <div class="brand">
+                    <span class="brand__mark" aria-hidden="true">
+                        <i data-lucide="truck" class="ic"></i>
+                    </span>
+                    <span>
+                        <span class="brand__name">PT. Nusantara Logistik</span>
+                        <span class="brand__sub" style="display:block">Sistem Armada Operasional</span>
+                    </span>
                 </div>
             </div>
 
-            <div class="bg-white rounded-2xl shadow-sm border border-slate-200/90 p-7 sm:p-8 space-y-6">
+            <div class="auth__card stack">
                 <div>
-                    <h2 class="text-2xl font-bold text-slate-900 tracking-tight">Masuk ke Portal</h2>
-                    <p class="text-sm text-slate-500 mt-1">Gunakan email perusahaan Anda untuk mengakses sistem.</p>
+                    <h2 class="page-title" style="font-size:20px">Masuk ke Portal</h2>
+                    <p class="xs muted mt-4">Gunakan akun email perusahaan untuk mengakses portal sesuai peran Anda.</p>
                 </div>
 
                 @if($errors->any())
-                    <div class="flex items-start gap-2.5 bg-rose-50 border border-rose-200 text-rose-800 px-3.5 py-3 rounded-xl text-xs font-medium">
-                        <i data-lucide="alert-circle" class="w-4 h-4 text-rose-600 shrink-0 mt-0.5"></i>
-                        <div>{{ $errors->first() }}</div>
+                    <div class="alert alert-error" role="alert">
+                        <i data-lucide="alert-circle" class="ic ic-sm"></i>
+                        <div class="alert__body">{{ $errors->first() }}</div>
                     </div>
                 @endif
 
-                <form method="POST" action="{{ route('login.attempt') }}" class="space-y-4">
+                <form method="POST" action="{{ route('login.attempt') }}" class="stack">
                     @csrf
-                    <div>
-                        <label for="emailInput" class="block text-xs font-semibold text-slate-700 mb-1.5">Email Perusahaan</label>
-                        <div class="relative">
-                            <i data-lucide="mail" class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2"></i>
+                    <div class="field">
+                        <label for="emailInput" class="label">Email Perusahaan</label>
+                        <div class="input-icon">
+                            <i data-lucide="mail" class="ic ic-sm"></i>
                             <input id="emailInput" type="email" name="email" value="{{ old('email') }}" required autofocus
-                                   class="w-full pl-10 pr-3.5 py-2.5 border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition"
-                                   placeholder="nama@nusantaralogistik.co.id">
+                                   autocomplete="username"
+                                   class="input" placeholder="nama@nusantaralogistik.co.id">
                         </div>
                     </div>
 
-                    <div>
-                        <label for="passwordInput" class="block text-xs font-semibold text-slate-700 mb-1.5">Kata Sandi</label>
-                        <div class="relative">
-                            <i data-lucide="lock" class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2"></i>
+                    <div class="field">
+                        <label for="passwordInput" class="label">Kata Sandi</label>
+                        <div class="input-icon">
+                            <i data-lucide="lock" class="ic ic-sm"></i>
                             <input id="passwordInput" type="password" name="password" required
-                                   class="w-full pl-10 pr-10 py-2.5 border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition"
-                                   placeholder="Masukkan kata sandi">
-                            <button type="button" id="togglePasswordBtn"
-                                    class="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
-                                    aria-label="Tampilkan kata sandi">
-                                <i data-lucide="eye" class="w-4 h-4"></i>
+                                   autocomplete="current-password"
+                                   class="input" style="padding-right:38px" placeholder="Masukkan kata sandi">
+                            <button type="button" id="togglePasswordBtn" class="input-icon__action" aria-label="Tampilkan kata sandi">
+                                <i data-lucide="eye" class="ic ic-sm"></i>
                             </button>
                         </div>
                     </div>
 
-                    <button type="submit"
-                            class="w-full inline-flex items-center justify-center gap-2 bg-slate-900 hover:bg-blue-700 text-white py-2.5 px-4 rounded-xl text-sm font-semibold shadow-sm transition-colors">
+                    <button type="submit" class="btn btn-primary btn-lg btn-block">
                         <span>Masuk Sekarang</span>
-                        <i data-lucide="arrow-right" class="w-4 h-4"></i>
+                        <i data-lucide="arrow-right" class="ic ic-sm"></i>
                     </button>
                 </form>
 
-                <!-- Quick-Fill Demo Credentials -->
-                <div class="pt-5 border-t border-slate-100 space-y-2.5">
-                    <p class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Isi Cepat Akun Demo (Password: password123)</p>
-                    <div class="grid grid-cols-2 gap-2">
-                        <button type="button"
-                                onclick="fillDemo('superadmin@nusantaralogistik.co.id', 'password123')"
-                                class="flex items-center gap-2 p-2 rounded-xl border border-slate-200 hover:border-indigo-400 hover:bg-indigo-50/50 text-left transition">
-                            <span class="w-7 h-7 rounded-lg bg-indigo-100 text-indigo-700 flex items-center justify-center shrink-0">
-                                <i data-lucide="globe" class="w-3.5 h-3.5"></i>
+                <hr class="divider">
+
+                <!-- Quick-Fill Demo Accounts -->
+                <div class="stack-sm">
+                    <div class="row between">
+                        <p class="xs strong muted" style="text-transform:uppercase;letter-spacing:.04em">Isi Cepat Akun Demo</p>
+                        <span class="mono xs muted">password123</span>
+                    </div>
+                    <div class="demo-grid">
+                        <button type="button" class="demo-btn" onclick="fillDemo(this, 'superadmin@nusantaralogistik.co.id', 'password123')">
+                            <span class="demo-btn__icon tone-indigo"><i data-lucide="globe" class="ic ic-sm"></i></span>
+                            <span style="min-width:0">
+                                <span class="demo-btn__title truncate" style="display:block">Super Admin</span>
+                                <span class="demo-btn__sub truncate" style="display:block">Lintas 5 Cabang</span>
                             </span>
-                            <div class="min-w-0">
-                                <p class="text-xs font-bold text-slate-800 truncate">Super Admin</p>
-                                <p class="text-[10px] text-slate-500 truncate">Lintas 5 Cabang</p>
-                            </div>
                         </button>
-                        <button type="button"
-                                onclick="fillDemo('admin@nusantaralogistik.co.id', 'password123')"
-                                class="flex items-center gap-2 p-2 rounded-xl border border-slate-200 hover:border-emerald-400 hover:bg-emerald-50/50 text-left transition">
-                            <span class="w-7 h-7 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
-                                <i data-lucide="shield" class="w-3.5 h-3.5"></i>
+                        <button type="button" class="demo-btn" onclick="fillDemo(this, 'admin@nusantaralogistik.co.id', 'password123')">
+                            <span class="demo-btn__icon tone-green"><i data-lucide="shield" class="ic ic-sm"></i></span>
+                            <span style="min-width:0">
+                                <span class="demo-btn__title truncate" style="display:block">Admin JKT</span>
+                                <span class="demo-btn__sub truncate" style="display:block">Budi Santoso</span>
                             </span>
-                            <div class="min-w-0">
-                                <p class="text-xs font-bold text-slate-800 truncate">Admin JKT</p>
-                                <p class="text-[10px] text-slate-500 truncate">Budi Santoso</p>
-                            </div>
                         </button>
-                        <button type="button"
-                                onclick="fillDemo('kadiv.ops@nusantaralogistik.co.id', 'password123')"
-                                class="flex items-center gap-2 p-2 rounded-xl border border-slate-200 hover:border-amber-400 hover:bg-amber-50/50 text-left transition">
-                            <span class="w-7 h-7 rounded-lg bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
-                                <i data-lucide="user-check" class="w-3.5 h-3.5"></i>
+                        <button type="button" class="demo-btn" onclick="fillDemo(this, 'kadiv.ops@nusantaralogistik.co.id', 'password123')">
+                            <span class="demo-btn__icon tone-amber"><i data-lucide="user-check" class="ic ic-sm"></i></span>
+                            <span style="min-width:0">
+                                <span class="demo-btn__title truncate" style="display:block">Kepala Divisi</span>
+                                <span class="demo-btn__sub truncate" style="display:block">Kadiv Operasional</span>
                             </span>
-                            <div class="min-w-0">
-                                <p class="text-xs font-bold text-slate-800 truncate">Kepala Divisi</p>
-                                <p class="text-[10px] text-slate-500 truncate">Kadiv Operasional</p>
-                            </div>
                         </button>
-                        <button type="button"
-                                onclick="fillDemo('driver.jkt@nusantaralogistik.co.id', 'password123')"
-                                class="flex items-center gap-2 p-2 rounded-xl border border-slate-200 hover:border-cyan-400 hover:bg-cyan-50/50 text-left transition">
-                            <span class="w-7 h-7 rounded-lg bg-cyan-100 text-cyan-700 flex items-center justify-center shrink-0">
-                                <i data-lucide="compass" class="w-3.5 h-3.5"></i>
+                        <button type="button" class="demo-btn" onclick="fillDemo(this, 'driver.jkt@nusantaralogistik.co.id', 'password123')">
+                            <span class="demo-btn__icon tone-cyan"><i data-lucide="compass" class="ic ic-sm"></i></span>
+                            <span style="min-width:0">
+                                <span class="demo-btn__title truncate" style="display:block">Pengemudi</span>
+                                <span class="demo-btn__sub truncate" style="display:block">Slamet Riyadi</span>
                             </span>
-                            <div class="min-w-0">
-                                <p class="text-xs font-bold text-slate-800 truncate">Pengemudi</p>
-                                <p class="text-[10px] text-slate-500 truncate">Slamet Riyadi (SIM B1)</p>
-                            </div>
                         </button>
-                        <button type="button"
-                                onclick="fillDemo('rina.wijaya@nusantaralogistik.co.id', 'password123')"
-                                class="col-span-2 flex items-center gap-2 p-2 rounded-xl border border-slate-200 hover:border-blue-400 hover:bg-blue-50/50 text-left transition">
-                            <span class="w-7 h-7 rounded-lg bg-blue-100 text-blue-700 flex items-center justify-center shrink-0">
-                                <i data-lucide="user" class="w-3.5 h-3.5"></i>
+                        <button type="button" class="demo-btn span-full" onclick="fillDemo(this, 'rina.wijaya@nusantaralogistik.co.id', 'password123')">
+                            <span class="demo-btn__icon tone-blue"><i data-lucide="user" class="ic ic-sm"></i></span>
+                            <span style="min-width:0">
+                                <span class="demo-btn__title truncate" style="display:block">Karyawan Pemohon (Cabang Jakarta)</span>
+                                <span class="demo-btn__sub truncate" style="display:block">Rina Wijaya &mdash; Divisi Operasional &amp; Logistik</span>
                             </span>
-                            <div class="min-w-0">
-                                <p class="text-xs font-bold text-slate-800 truncate">Karyawan Pemohon (Cabang Jakarta)</p>
-                                <p class="text-[10px] text-slate-500 truncate">Rina Wijaya — Divisi Operasional &amp; Logistik</p>
-                            </div>
                         </button>
                     </div>
                 </div>
             </div>
         </div>
-    </div>
+    </main>
 </div>
 @endsection
 
 @push('scripts')
 <script>
-    function fillDemo(email, password) {
+    function fillDemo(btn, email, password) {
         document.getElementById('emailInput').value = email;
         document.getElementById('passwordInput').value = password;
+        document.querySelectorAll('.demo-btn').forEach(function (b) { b.classList.remove('is-picked'); });
+        if (btn) btn.classList.add('is-picked');
+        document.getElementById('emailInput').focus();
     }
 
     document.getElementById('togglePasswordBtn')?.addEventListener('click', function () {
-        const input = document.getElementById('passwordInput');
+        var input = document.getElementById('passwordInput');
         input.type = input.type === 'password' ? 'text' : 'password';
     });
 </script>

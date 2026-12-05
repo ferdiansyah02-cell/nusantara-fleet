@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Auth;
 
 use App\Http\Controllers\Controller;
 use App\Models\User;
+use App\Support\BootstrapState;
 use Database\Seeders\DatabaseSeeder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -22,10 +23,16 @@ class LoginController extends Controller
      */
     public function showLoginForm(): View
     {
+        // Cukup cek sekali per instance serverless agar halaman login tidak query DB setiap kali dibuka
+        if (BootstrapState::isReady('seeded')) {
+            return view('auth.login');
+        }
+
         try {
-            if (User::query()->count() === 0) {
+            if (! User::query()->exists()) {
                 (new DatabaseSeeder())->run();
             }
+            BootstrapState::markReady('seeded');
         } catch (Throwable) {
             // Abaikan jika tabel belum dibuat; error akan terlihat saat login
         }

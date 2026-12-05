@@ -30,7 +30,7 @@ class BookingController extends Controller
      */
     public function index(Request $request): View
     {
-        $user = $request->user()->loadMissing(['division', 'branch']);
+        $user = $request->user()->loadMissing(['division:id,code,name', 'branch:id,code,name']);
         $availableVehicles = collect();
         $availableDrivers = collect();
         $requiresHeadApproval = false;
@@ -61,11 +61,35 @@ class BookingController extends Controller
             }
         }
 
+        $statusCounts = Booking::query()
+            ->where('user_id', $user->id)
+            ->selectRaw('status, COUNT(*) as total')
+            ->groupBy('status')
+            ->pluck('total', 'status');
+
+        $bookingStats = [
+            'pending' => (int) ($statusCounts['pending'] ?? 0)
+                + (int) ($statusCounts['pending_head_approval'] ?? 0)
+                + (int) ($statusCounts['pending_admin_approval'] ?? 0),
+            'approved' => (int) ($statusCounts['approved'] ?? 0),
+            'completed' => (int) ($statusCounts['completed'] ?? 0),
+            'total' => (int) $statusCounts->sum(),
+        ];
+
         $myBookings = Booking::query()
-            ->with(['vehicle', 'branch', 'driver.user', 'approver', 'approvals.approver', 'returnLog'])
+            ->select([
+                'id', 'booking_code', 'vehicle_id', 'driver_id', 'driver_name',
+                'start_time', 'end_time', 'destination', 'status', 'rejection_reason', 'created_at',
+            ])
+            ->with([
+                'vehicle:id,plate_number,name',
+                'driver:id,license_type',
+                'returnLog:id,booking_id,distance_km',
+            ])
             ->where('user_id', $user->id)
             ->orderByDesc('created_at')
-            ->get();
+            ->paginate(15)
+            ->withQueryString();
 
         return view('employee.bookings.index', [
             'availableVehicles' => $availableVehicles,
@@ -75,6 +99,7 @@ class BookingController extends Controller
             'startTime' => $startTime,
             'endTime' => $endTime,
             'myBookings' => $myBookings,
+            'bookingStats' => $bookingStats,
         ]);
     }
 

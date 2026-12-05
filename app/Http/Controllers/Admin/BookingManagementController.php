@@ -20,6 +20,9 @@ use Illuminate\View\View;
 
 class BookingManagementController extends Controller
 {
+    /** Jumlah transaksi per halaman pada tabel dashboard admin */
+    public const BOOKINGS_PER_PAGE = 20;
+
     /**
      * @param  BookingService  $bookingService  Layanan bisnis peminjaman dan pelaporan.
      */
@@ -37,7 +40,7 @@ class BookingManagementController extends Controller
      */
     public function index(Request $request): View
     {
-        $user = $request->user()->loadMissing('branch');
+        $user = $request->user()->loadMissing('branch:id,code,name');
         $selectedMonth = $request->query('month', Carbon::now()->format('Y-m'));
         $monthStart = Carbon::createFromFormat('Y-m-d', $selectedMonth.'-01')->startOfMonth();
         $monthEnd = $monthStart->copy()->addMonth();
@@ -45,8 +48,34 @@ class BookingManagementController extends Controller
         $requestedBranchId = $request->filled('branch_id') ? (int) $request->query('branch_id') : null;
         $effectiveBranchId = $user->effectiveBranchId($requestedBranchId);
 
+        // Ringkasan jumlah per status via satu query agregat (akurat lintas seluruh halaman)
+        $statusCounts = Booking::query()
+            ->when($effectiveBranchId !== null, fn ($q) => $q->where('branch_id', $effectiveBranchId))
+            ->selectRaw('status, COUNT(*) as total')
+            ->groupBy('status')
+            ->pluck('total', 'status');
+
+        $bookingStats = [
+            'actionable_pending' => (int) ($statusCounts['pending'] ?? 0) + (int) ($statusCounts['pending_admin_approval'] ?? 0),
+            'head_pending' => (int) ($statusCounts['pending_head_approval'] ?? 0),
+            'approved' => (int) ($statusCounts['approved'] ?? 0),
+            'completed' => (int) ($statusCounts['completed'] ?? 0),
+            'total' => (int) $statusCounts->sum(),
+        ];
+
+        // Antrean aktif selalu tampil lebih dulu (urutan CASE) dengan pagination agar respons cepat
         $bookings = Booking::query()
-            ->with(['user', 'division', 'vehicle', 'branch', 'driver.user', 'approvals.approver', 'returnLog'])
+            ->select([
+                'id', 'booking_code', 'branch_id', 'user_id', 'division_id', 'vehicle_id',
+                'driver_id', 'driver_name', 'start_time', 'end_time', 'destination', 'status',
+            ])
+            ->with([
+                'user:id,name',
+                'division:id,code,name',
+                'vehicle:id,plate_number,name,current_odometer',
+                'branch:id,code,city',
+                'returnLog:id,booking_id,distance_km,fuel_cost,toll_cost,other_cost',
+            ])
             ->when($effectiveBranchId !== null, fn ($q) => $q->where('branch_id', $effectiveBranchId))
             ->orderByRaw("CASE status
                 WHEN 'pending' THEN 1
@@ -58,23 +87,30 @@ class BookingManagementController extends Controller
                 WHEN 'cancelled' THEN 7
                 ELSE 8 END")
             ->orderByDesc('start_time')
-            ->get();
+            ->paginate(self::BOOKINGS_PER_PAGE)
+            ->withQueryString();
 
         $vehicles = Vehicle::query()
-            ->with(['branch', 'maintenanceRecords' => fn ($q) => $q->latest('service_date')->limit(3)])
+            ->select([
+                'id', 'branch_id', 'plate_number', 'name', 'type', 'brand', 'year', 'capacity',
+                'status', 'current_odometer', 'last_service_odometer', 'service_interval_km',
+                'stnk_expiry', 'kir_expiry', 'insurance_expiry',
+            ])
+            ->with('branch:id,code,city')
             ->when($effectiveBranchId !== null, fn ($q) => $q->where('branch_id', $effectiveBranchId))
             ->orderBy('type')
             ->orderBy('plate_number')
             ->get();
 
         $drivers = Driver::query()
-            ->with(['user.division', 'branch'])
+            ->select(['id', 'user_id', 'branch_id', 'license_number', 'license_type', 'license_expiry', 'status'])
+            ->with(['user:id,employee_code,name,email', 'branch:id,code'])
             ->when($effectiveBranchId !== null, fn ($q) => $q->where('branch_id', $effectiveBranchId))
             ->orderBy('license_type')
             ->get();
 
-        $branches = Branch::query()->orderBy('code')->get();
-        $divisions = Division::query()->orderBy('name')->get();
+        $branches = Branch::query()->select(['id', 'code', 'name', 'city'])->orderBy('code')->get();
+        $divisions = Division::query()->select(['id', 'code', 'name'])->orderBy('name')->get();
 
         $divisionReport = $this->bookingService->getDivisionUsageReport($monthStart, $monthEnd, $effectiveBranchId);
         $utilizationReport = $this->bookingService->getMonthlyUtilizationReport(
@@ -83,9 +119,24 @@ class BookingManagementController extends Controller
             BookingService::MONTHLY_STANDARD_HOURS,
             $effectiveBranchId
         );
-        $maintenanceAlerts = $this->bookingService->getMaintenanceAndDocumentAlerts($effectiveBranchId);
+
+        // Gunakan ulang koleksi kendaraan yang sudah dimuat (hemat 1 round-trip ke database)
+        $maintenanceAlerts = $this->bookingService->getMaintenanceAndDocumentAlerts(
+            $effectiveBranchId,
+            null,
+            $vehicles
+        );
+
+        // Bila super_admin melihat seluruh cabang, laporan utilisasi di atas sudah mencakup
+        // semua kendaraan sehingga dapat dipakai ulang untuk perbandingan cabang.
         $branchComparisonReport = $user->isSuperAdmin()
-            ? $this->bookingService->getBranchComparisonReport($monthStart, $monthEnd)
+            ? $this->bookingService->getBranchComparisonReport(
+                $monthStart,
+                $monthEnd,
+                BookingService::MONTHLY_STANDARD_HOURS,
+                $effectiveBranchId === null ? $utilizationReport : null,
+                $branches
+            )
             : collect();
 
         return view('admin.dashboard', [
@@ -94,6 +145,7 @@ class BookingManagementController extends Controller
             'branches' => $branches,
             'divisions' => $divisions,
             'bookings' => $bookings,
+            'bookingStats' => $bookingStats,
             'vehicles' => $vehicles,
             'drivers' => $drivers,
             'divisionReport' => $divisionReport,

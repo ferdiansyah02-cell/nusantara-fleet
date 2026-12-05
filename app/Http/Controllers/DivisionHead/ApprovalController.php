@@ -30,10 +30,17 @@ class ApprovalController extends Controller
      */
     public function index(Request $request): View
     {
-        $head = $request->user()->loadMissing(['division', 'branch']);
+        $head = $request->user()->loadMissing(['division:id,code,name', 'branch:id,code,name']);
 
         $pendingQueue = Booking::query()
-            ->with(['user', 'vehicle', 'branch', 'driver.user', 'division'])
+            ->select([
+                'id', 'booking_code', 'user_id', 'vehicle_id', 'division_id', 'branch_id',
+                'driver_name', 'start_time', 'end_time', 'destination', 'purpose', 'status',
+            ])
+            ->with([
+                'user:id,name,employee_code',
+                'vehicle:id,plate_number,name',
+            ])
             ->where('division_id', $head->division_id)
             ->when($head->branch_id !== null, fn ($q) => $q->where('branch_id', $head->branch_id))
             ->where('status', Booking::STATUS_PENDING_HEAD_APPROVAL)
@@ -41,7 +48,11 @@ class ApprovalController extends Controller
             ->get();
 
         $decisionHistory = BookingApproval::query()
-            ->with(['booking.user', 'booking.vehicle', 'approver'])
+            ->select(['id', 'booking_id', 'approver_id', 'level', 'decision', 'notes', 'decided_at'])
+            ->with([
+                'booking:id,booking_code,user_id',
+                'booking.user:id,name',
+            ])
             ->where('level', BookingApproval::LEVEL_DIVISION_HEAD)
             ->whereHas('booking', function ($query) use ($head): void {
                 $query->where('division_id', $head->division_id)

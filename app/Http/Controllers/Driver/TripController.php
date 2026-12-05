@@ -31,14 +31,41 @@ class TripController extends Controller
      */
     public function index(Request $request): View
     {
+        $request->user()->loadMissing('branch:id,code,name');
+
         $driver = Driver::query()
-            ->with(['branch', 'user.division'])
+            ->select(['id', 'user_id', 'branch_id', 'license_number', 'license_type', 'license_expiry', 'status'])
+            ->with('branch:id,code,name')
             ->where('user_id', $request->user()->id)
             ->first();
 
-        $trips = $driver
-            ? Booking::query()
-                ->with(['vehicle', 'user', 'division', 'branch', 'checkoutLog', 'returnLog'])
+        $tripStats = ['active' => 0, 'completed' => 0, 'total' => 0];
+
+        if ($driver) {
+            $statusCounts = Booking::query()
+                ->where('driver_id', $driver->id)
+                ->selectRaw('status, COUNT(*) as total')
+                ->groupBy('status')
+                ->pluck('total', 'status');
+
+            $tripStats = [
+                'active' => (int) ($statusCounts['approved'] ?? 0),
+                'completed' => (int) ($statusCounts['completed'] ?? 0),
+                'total' => (int) $statusCounts->sum(),
+            ];
+
+            $trips = Booking::query()
+                ->select([
+                    'id', 'booking_code', 'vehicle_id', 'user_id', 'division_id', 'driver_id',
+                    'start_time', 'end_time', 'destination', 'purpose', 'status',
+                ])
+                ->with([
+                    'vehicle:id,plate_number,name,current_odometer',
+                    'user:id,name',
+                    'division:id,name',
+                    'checkoutLog:id,booking_id,odometer_start',
+                    'returnLog:id,booking_id,distance_km',
+                ])
                 ->where('driver_id', $driver->id)
                 ->orderByRaw("CASE status
                     WHEN 'approved' THEN 1
@@ -48,12 +75,16 @@ class TripController extends Controller
                     WHEN 'completed' THEN 5
                     ELSE 6 END")
                 ->orderBy('start_time')
-                ->get()
-            : collect();
+                ->paginate(15)
+                ->withQueryString();
+        } else {
+            $trips = collect();
+        }
 
         return view('driver.trips.index', [
             'driver' => $driver,
             'trips' => $trips,
+            'tripStats' => $tripStats,
         ]);
     }
 

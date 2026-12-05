@@ -1088,14 +1088,25 @@ class BookingService
      * @param  Carbon  $monthStart  Awal bulan laporan.
      * @param  Carbon  $monthEnd  Awal bulan berikutnya (eksklusif).
      * @param  float  $availableHours  Kapasitas jam operasional bulanan per unit.
+     * @param  SupportCollection<int, array<string, mixed>>|null  $precomputedVehicleReport  Laporan utilisasi
+     *         seluruh kendaraan yang sudah dihitung (opsional, menghindari query ulang).
+     * @param  Collection<int, \App\Models\Branch>|null  $branches  Cabang yang sudah dimuat (opsional).
      * @return SupportCollection<int, array<string, mixed>>
      */
     public function getBranchComparisonReport(
         Carbon $monthStart,
         Carbon $monthEnd,
-        float $availableHours = self::MONTHLY_STANDARD_HOURS
+        float $availableHours = self::MONTHLY_STANDARD_HOURS,
+        ?SupportCollection $precomputedVehicleReport = null,
+        ?Collection $branches = null
     ): SupportCollection {
-        return $this->reportingService->getBranchComparisonReport($monthStart, $monthEnd, $availableHours);
+        return $this->reportingService->getBranchComparisonReport(
+            $monthStart,
+            $monthEnd,
+            $availableHours,
+            $precomputedVehicleReport,
+            $branches
+        );
     }
 
     /**
@@ -1103,13 +1114,15 @@ class BookingService
      *
      * @param  int|null  $branchId  Filter cabang opsional.
      * @param  Carbon|null  $referenceDate  Tanggal acuan pengecekan.
+     * @param  Collection<int, Vehicle>|null  $preloadedVehicles  Kendaraan yang sudah dimuat (opsional).
      * @return SupportCollection<int, array<string, mixed>>
      */
     public function getMaintenanceAndDocumentAlerts(
         ?int $branchId = null,
-        ?Carbon $referenceDate = null
+        ?Carbon $referenceDate = null,
+        ?Collection $preloadedVehicles = null
     ): SupportCollection {
-        return $this->reportingService->getMaintenanceAndDocumentAlerts($branchId, $referenceDate);
+        return $this->reportingService->getMaintenanceAndDocumentAlerts($branchId, $referenceDate, 30, $preloadedVehicles);
     }
 
     /**

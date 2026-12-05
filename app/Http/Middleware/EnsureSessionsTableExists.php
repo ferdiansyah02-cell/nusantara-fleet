@@ -3,6 +3,7 @@
 namespace App\Http\Middleware;
 
 use App\Services\SchemaAutoUpgradeService;
+use App\Support\BootstrapState;
 use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -28,6 +29,14 @@ class EnsureSessionsTableExists
      */
     public function handle(Request $request, Closure $next): Response
     {
+        // Lewati seluruh pengecekan bila instance serverless ini sudah pernah memverifikasinya
+        if (! self::$verified && BootstrapState::isReady('sessions')) {
+            self::$verified = true;
+        }
+        if (! self::$schemaUpgraded && BootstrapState::isReady('schema')) {
+            self::$schemaUpgraded = true;
+        }
+
         if (! self::$verified && config('session.driver') === 'database') {
             try {
                 $table = (string) config('session.table', 'sessions');
@@ -56,6 +65,7 @@ class EnsureSessionsTableExists
                     }
                 }
                 self::$verified = true;
+                BootstrapState::markReady('sessions');
             } catch (Throwable) {
                 config(['session.driver' => 'cookie']);
             }
@@ -65,6 +75,7 @@ class EnsureSessionsTableExists
             try {
                 app(SchemaAutoUpgradeService::class)->ensureUpgraded();
                 self::$schemaUpgraded = true;
+                BootstrapState::markReady('schema');
             } catch (Throwable) {
                 // Abaikan bila koneksi database belum siap pada request awal
             }
