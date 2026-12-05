@@ -103,6 +103,8 @@ class LoginSessionReliabilityTest extends TestCase
             ])->assertRedirect($expectedRoute);
 
             $this->get($expectedRoute)->assertOk();
+            $this->get('/')->assertRedirect($expectedRoute);
+            $this->get(route('login'))->assertRedirect($expectedRoute);
             $this->post(route('logout'));
         }
     }

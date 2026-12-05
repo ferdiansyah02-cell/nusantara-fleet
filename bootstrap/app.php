@@ -17,6 +17,11 @@ return Application::configure(basePath: dirname(__DIR__))
     )
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->trustProxies(at: '*');
+        $middleware->redirectUsersTo(function (Request $request): string {
+            $user = $request->user();
+
+            return $user ? $user->portalRoute() : route('login');
+        });
         $middleware->web(prepend: [
             EnsureSessionsTableExists::class,
         ]);

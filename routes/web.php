@@ -8,9 +8,16 @@ use App\Http\Controllers\DivisionHead\ApprovalController as DivisionHeadApproval
 use App\Http\Controllers\Driver\TripController as DriverTripController;
 use App\Http\Controllers\Employee\BookingController;
 use App\Http\Controllers\NotificationController;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 
-Route::get('/', fn () => redirect()->route('login'));
+Route::get('/', function (Request $request) {
+    $user = $request->user();
+
+    return $user
+        ? redirect()->to($user->portalRoute())
+        : redirect()->route('login');
+});
 
 Route::middleware('guest')->group(function (): void {
     Route::get('/login', [LoginController::class, 'showLoginForm'])->name('login');

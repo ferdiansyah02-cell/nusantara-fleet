@@ -55,19 +55,7 @@ class LoginController extends Controller
         /** @var User $user */
         $user = $request->user();
 
-        if ($user->isAdmin()) {
-            return redirect()->route('admin.dashboard');
-        }
-
-        if ($user->isDivisionHead()) {
-            return redirect()->route('division-head.approvals.index');
-        }
-
-        if ($user->isDriver()) {
-            return redirect()->route('driver.trips.index');
-        }
-
-        return redirect()->route('employee.bookings.index');
+        return redirect()->to($user->portalRoute());
     }
 
     /**
