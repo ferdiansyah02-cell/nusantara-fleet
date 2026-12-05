@@ -23,19 +23,7 @@
         <header class="sticky top-0 z-30 bg-slate-900/95 backdrop-blur border-b border-slate-800 text-white shadow-sm">
             <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
                 @php
-                    $homeUrl = route('login');
-                    if (auth()->check()) {
-                        $u = auth()->user();
-                        if ($u->isAdmin()) {
-                            $homeUrl = route('admin.dashboard');
-                        } elseif ($u->isDivisionHead()) {
-                            $homeUrl = route('division-head.approvals.index');
-                        } elseif ($u->isDriver()) {
-                            $homeUrl = route('driver.trips.index');
-                        } else {
-                            $homeUrl = route('employee.bookings.index');
-                        }
-                    }
+                    $homeUrl = auth()->check() ? auth()->user()->portalRoute() : route('login');
                 @endphp
                 <a href="{{ $homeUrl }}" class="flex items-center gap-3 group">
                     <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-blue-500 to-indigo-600 flex items-center justify-center shadow-inner shadow-white/20">

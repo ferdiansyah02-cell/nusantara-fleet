@@ -125,6 +125,28 @@ class User extends Authenticatable
     }
 
     /**
+     * Menghasilkan URL portal beranda sesuai peran RBAC pengguna.
+     *
+     * @return string
+     */
+    public function portalRoute(): string
+    {
+        if ($this->isAdmin()) {
+            return route('admin.dashboard');
+        }
+
+        if ($this->isDivisionHead()) {
+            return route('division-head.approvals.index');
+        }
+
+        if ($this->isDriver()) {
+            return route('driver.trips.index');
+        }
+
+        return route('employee.bookings.index');
+    }
+
+    /**
      * Menentukan ID cabang efektif untuk scoping data:
      * super_admin bebas memilih filter cabang (atau null = semua cabang),
      * sedangkan role lain terkunci pada branch_id miliknya sendiri.
