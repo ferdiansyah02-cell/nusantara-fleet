@@ -210,3 +210,15 @@ CREATE TABLE IF NOT EXISTS notifications (
     PRIMARY KEY (id),
     KEY idx_notifications_notifiable (notifiable_type, notifiable_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS sessions (
+    id VARCHAR(255) NOT NULL,
+    user_id BIGINT UNSIGNED NULL,
+    ip_address VARCHAR(45) NULL,
+    user_agent TEXT NULL,
+    payload LONGTEXT NOT NULL,
+    last_activity INT NOT NULL,
+    PRIMARY KEY (id),
+    KEY idx_sessions_user_id (user_id),
+    KEY idx_sessions_last_activity (last_activity)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

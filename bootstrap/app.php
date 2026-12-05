@@ -1,9 +1,13 @@
 <?php
 
+use App\Http\Middleware\EnsureSessionsTableExists;
 use App\Http\Middleware\EnsureUserHasRole;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
+use Illuminate\Http\Request;
+use Illuminate\Session\TokenMismatchException;
+use Symfony\Component\HttpKernel\Exception\HttpException;
 
 return Application::configure(basePath: dirname(__DIR__))
     ->withRouting(
@@ -13,11 +17,37 @@ return Application::configure(basePath: dirname(__DIR__))
     )
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->trustProxies(at: '*');
+        $middleware->web(prepend: [
+            EnsureSessionsTableExists::class,
+        ]);
         $middleware->alias([
             'role' => EnsureUserHasRole::class,
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
-        // Default exception handler
+        $handleExpired = function (Request $request) {
+            if ($request->expectsJson()) {
+                return response()->json([
+                    'message' => 'Sesi halaman telah kedaluwarsa. Silakan muat ulang halaman.',
+                ], 419);
+            }
+
+            return redirect()
+                ->route('login')
+                ->withErrors(['email' => 'Sesi halaman kedaluwarsa. Silakan coba masuk kembali.'])
+                ->withInput($request->only('email'));
+        };
+
+        $exceptions->render(function (TokenMismatchException $e, Request $request) use ($handleExpired) {
+            return $handleExpired($request);
+        });
+
+        $exceptions->render(function (HttpException $e, Request $request) use ($handleExpired) {
+            if ($e->getStatusCode() === 419) {
+                return $handleExpired($request);
+            }
+
+            return null;
+        });
     })
     ->create();
