@@ -2,6 +2,7 @@
 
 namespace App\Http\Middleware;
 
+use App\Services\SchemaAutoUpgradeService;
 use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -11,12 +12,15 @@ use Throwable;
 
 class EnsureSessionsTableExists
 {
-    /** Penanda proses agar pengecekan skema hanya berjalan satu kali per worker */
+    /** Penanda proses agar pengecekan skema sesi hanya berjalan satu kali per worker */
     private static bool $verified = false;
+
+    /** Penanda proses agar auto-upgrade skema v2 hanya berjalan satu kali per worker */
+    private static bool $schemaUpgraded = false;
 
     /**
      * Memastikan tabel `sessions` tersedia secara otomatis saat menggunakan
-     * SESSION_DRIVER=database (mis. pada Vercel Serverless + TiDB Cloud).
+     * SESSION_DRIVER=database serta melakukan auto-upgrade skema v1 -> v2 secara aman.
      *
      * @param  Request  $request  Request HTTP masuk.
      * @param  Closure(Request): Response  $next  Handler middleware berikutnya.
@@ -54,6 +58,15 @@ class EnsureSessionsTableExists
                 self::$verified = true;
             } catch (Throwable) {
                 config(['session.driver' => 'cookie']);
+            }
+        }
+
+        if (! self::$schemaUpgraded && ! app()->environment('testing')) {
+            try {
+                app(SchemaAutoUpgradeService::class)->ensureUpgraded();
+                self::$schemaUpgraded = true;
+            } catch (Throwable) {
+                // Abaikan bila koneksi database belum siap pada request awal
             }
         }
 
