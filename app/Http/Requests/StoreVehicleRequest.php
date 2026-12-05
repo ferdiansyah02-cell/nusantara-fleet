@@ -7,7 +7,7 @@ use Illuminate\Foundation\Http\FormRequest;
 class StoreVehicleRequest extends FormRequest
 {
     /**
-     * Mengizinkan hanya administrator.
+     * Mengizinkan hanya administrator cabang atau super admin.
      *
      * @return bool
      */
@@ -17,20 +17,27 @@ class StoreVehicleRequest extends FormRequest
     }
 
     /**
-     * Aturan validasi penambahan master kendaraan operasional.
+     * Aturan validasi penambahan master kendaraan operasional, cabang,
+     * parameter servis odometer, serta tanggal masa berlaku dokumen.
      *
      * @return array<string, mixed>
      */
     public function rules(): array
     {
         return [
+            'branch_id' => ['nullable', 'integer', 'exists:branches,id'],
             'plate_number' => ['required', 'string', 'max:20', 'unique:vehicles,plate_number'],
             'name' => ['required', 'string', 'max:100'],
             'type' => ['required', 'in:mobil_dinas,van_logistik'],
             'brand' => ['required', 'string', 'max:50'],
-            'year' => ['required', 'integer', 'min:2010', 'max:2030'],
+            'year' => ['required', 'integer', 'min:2010', 'max:2035'],
             'capacity' => ['required', 'integer', 'min:1', 'max:30'],
             'current_odometer' => ['required', 'integer', 'min:0'],
+            'last_service_odometer' => ['nullable', 'integer', 'min:0'],
+            'service_interval_km' => ['nullable', 'integer', 'min:1000', 'max:100000'],
+            'stnk_expiry' => ['nullable', 'date'],
+            'kir_expiry' => ['nullable', 'date'],
+            'insurance_expiry' => ['nullable', 'date'],
         ];
     }
 }

@@ -16,43 +16,43 @@
             </div>
             <div>
                 <p class="font-bold text-lg tracking-tight">PT. Nusantara Logistik</p>
-                <p class="text-xs text-blue-200/80">Corporate Fleet Management System</p>
+                <p class="text-xs text-blue-200/80">Enterprise Multi-Branch Fleet Management System</p>
             </div>
         </div>
 
         <div class="relative z-10 max-w-xl space-y-6">
             <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-blue-500/15 border border-blue-400/30 text-blue-200 text-xs font-medium">
                 <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
-                12 Unit Operasional Terintegrasi Real-Time
+                5 Cabang Nasional &bull; Persetujuan Berjenjang &bull; Driver Pool
             </div>
             <h1 class="text-4xl font-extrabold tracking-tight leading-tight">
-                Kelola peminjaman armada tanpa bentrok jadwal.
+                Kendalikan operasional armada lintas cabang secara presisi.
             </h1>
             <p class="text-slate-300 text-sm leading-relaxed">
-                Platform terpadu bagi karyawan dan administrator untuk memantau ketersediaan mobil dinas dan van logistik secara langsung, mencatat kilometer pengembalian, serta memonitor utilisasi armada per divisi.
+                Platform terpadu untuk penjadwalan bebas bentrok (kendaraan &amp; pengemudi), persetujuan berjenjang Kepala Divisi, pemantauan servis preventif berbasis odometer, serta analitik Cost per KM lintas cabang.
             </p>
 
             <div class="grid grid-cols-3 gap-4 pt-2">
                 <div class="bg-white/5 border border-white/10 rounded-xl p-4 backdrop-blur-sm">
-                    <i data-lucide="shield-check" class="w-5 h-5 text-emerald-400 mb-2"></i>
-                    <p class="text-xs font-semibold text-white">Anti Double Booking</p>
-                    <p class="text-[11px] text-slate-400 mt-0.5">Row locking &amp; cek overlap otomatis</p>
+                    <i data-lucide="git-branch" class="w-5 h-5 text-emerald-400 mb-2"></i>
+                    <p class="text-xs font-semibold text-white">Multi-Cabang &amp; Kadiv</p>
+                    <p class="text-[11px] text-slate-400 mt-0.5">Scoping 5 cabang &amp; 2-level approval</p>
                 </div>
                 <div class="bg-white/5 border border-white/10 rounded-xl p-4 backdrop-blur-sm">
-                    <i data-lucide="gauge" class="w-5 h-5 text-blue-400 mb-2"></i>
-                    <p class="text-xs font-semibold text-white">Audit Odometer</p>
-                    <p class="text-[11px] text-slate-400 mt-0.5">Catat KM &amp; kondisi fisik kembali</p>
+                    <i data-lucide="wrench" class="w-5 h-5 text-amber-400 mb-2"></i>
+                    <p class="text-xs font-semibold text-white">Preventive Service</p>
+                    <p class="text-[11px] text-slate-400 mt-0.5">Alert odometer &amp; jatuh tempo STNK/KIR</p>
                 </div>
                 <div class="bg-white/5 border border-white/10 rounded-xl p-4 backdrop-blur-sm">
                     <i data-lucide="bar-chart-3" class="w-5 h-5 text-indigo-400 mb-2"></i>
-                    <p class="text-xs font-semibold text-white">Laporan Utilisasi</p>
-                    <p class="text-[11px] text-slate-400 mt-0.5">Agregasi divisi &amp; ekspor CSV</p>
+                    <p class="text-xs font-semibold text-white">Cost per KM</p>
+                    <p class="text-[11px] text-slate-400 mt-0.5">Analitik biaya &amp; rekomendasi unit</p>
                 </div>
             </div>
         </div>
 
         <div class="relative z-10 text-xs text-slate-400">
-            &copy; {{ date('Y') }} PT. Nusantara Logistik &bull; Standar Uji Kompetensi SKKNI Analis Program
+            &copy; {{ date('Y') }} PT. Nusantara Logistik &bull; Jakarta &bull; Bandung &bull; Surabaya &bull; Semarang &bull; Medan
         </div>
     </div>
 
@@ -118,28 +118,61 @@
 
                 <!-- Quick-Fill Demo Credentials -->
                 <div class="pt-5 border-t border-slate-100 space-y-2.5">
-                    <p class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Isi Cepat Akun Demo</p>
-                    <div class="grid grid-cols-2 gap-2.5">
+                    <p class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Isi Cepat Akun Demo (Password: password123)</p>
+                    <div class="grid grid-cols-2 gap-2">
+                        <button type="button"
+                                onclick="fillDemo('superadmin@nusantaralogistik.co.id', 'password123')"
+                                class="flex items-center gap-2 p-2 rounded-xl border border-slate-200 hover:border-indigo-400 hover:bg-indigo-50/50 text-left transition">
+                            <span class="w-7 h-7 rounded-lg bg-indigo-100 text-indigo-700 flex items-center justify-center shrink-0">
+                                <i data-lucide="globe" class="w-3.5 h-3.5"></i>
+                            </span>
+                            <div class="min-w-0">
+                                <p class="text-xs font-bold text-slate-800 truncate">Super Admin</p>
+                                <p class="text-[10px] text-slate-500 truncate">Lintas 5 Cabang</p>
+                            </div>
+                        </button>
                         <button type="button"
                                 onclick="fillDemo('admin@nusantaralogistik.co.id', 'password123')"
-                                class="flex items-center gap-2 p-2.5 rounded-xl border border-slate-200 hover:border-blue-400 hover:bg-blue-50/50 text-left transition">
+                                class="flex items-center gap-2 p-2 rounded-xl border border-slate-200 hover:border-emerald-400 hover:bg-emerald-50/50 text-left transition">
                             <span class="w-7 h-7 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
                                 <i data-lucide="shield" class="w-3.5 h-3.5"></i>
                             </span>
                             <div class="min-w-0">
-                                <p class="text-xs font-bold text-slate-800 truncate">Admin</p>
+                                <p class="text-xs font-bold text-slate-800 truncate">Admin JKT</p>
                                 <p class="text-[10px] text-slate-500 truncate">Budi Santoso</p>
                             </div>
                         </button>
                         <button type="button"
+                                onclick="fillDemo('kadiv.ops@nusantaralogistik.co.id', 'password123')"
+                                class="flex items-center gap-2 p-2 rounded-xl border border-slate-200 hover:border-amber-400 hover:bg-amber-50/50 text-left transition">
+                            <span class="w-7 h-7 rounded-lg bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
+                                <i data-lucide="user-check" class="w-3.5 h-3.5"></i>
+                            </span>
+                            <div class="min-w-0">
+                                <p class="text-xs font-bold text-slate-800 truncate">Kepala Divisi</p>
+                                <p class="text-[10px] text-slate-500 truncate">Kadiv Operasional</p>
+                            </div>
+                        </button>
+                        <button type="button"
+                                onclick="fillDemo('driver.jkt@nusantaralogistik.co.id', 'password123')"
+                                class="flex items-center gap-2 p-2 rounded-xl border border-slate-200 hover:border-cyan-400 hover:bg-cyan-50/50 text-left transition">
+                            <span class="w-7 h-7 rounded-lg bg-cyan-100 text-cyan-700 flex items-center justify-center shrink-0">
+                                <i data-lucide="compass" class="w-3.5 h-3.5"></i>
+                            </span>
+                            <div class="min-w-0">
+                                <p class="text-xs font-bold text-slate-800 truncate">Pengemudi</p>
+                                <p class="text-[10px] text-slate-500 truncate">Slamet Riyadi (SIM B1)</p>
+                            </div>
+                        </button>
+                        <button type="button"
                                 onclick="fillDemo('rina.wijaya@nusantaralogistik.co.id', 'password123')"
-                                class="flex items-center gap-2 p-2.5 rounded-xl border border-slate-200 hover:border-blue-400 hover:bg-blue-50/50 text-left transition">
+                                class="col-span-2 flex items-center gap-2 p-2 rounded-xl border border-slate-200 hover:border-blue-400 hover:bg-blue-50/50 text-left transition">
                             <span class="w-7 h-7 rounded-lg bg-blue-100 text-blue-700 flex items-center justify-center shrink-0">
                                 <i data-lucide="user" class="w-3.5 h-3.5"></i>
                             </span>
                             <div class="min-w-0">
-                                <p class="text-xs font-bold text-slate-800 truncate">Karyawan</p>
-                                <p class="text-[10px] text-slate-500 truncate">Rina Wijaya</p>
+                                <p class="text-xs font-bold text-slate-800 truncate">Karyawan Pemohon (Cabang Jakarta)</p>
+                                <p class="text-[10px] text-slate-500 truncate">Rina Wijaya — Divisi Operasional &amp; Logistik</p>
                             </div>
                         </button>
                     </div>

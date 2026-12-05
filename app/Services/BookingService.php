@@ -4,15 +4,19 @@ namespace App\Services;
 
 use App\Exceptions\BookingDomainException;
 use App\Models\Booking;
-use App\Models\Division;
+use App\Models\BookingApproval;
+use App\Models\Driver;
+use App\Models\MaintenanceRecord;
 use App\Models\User;
 use App\Models\Vehicle;
 use App\Models\VehicleLog;
+use App\Notifications\BookingStatusNotification;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Collection as SupportCollection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Throwable;
 
 class BookingService
 {
@@ -25,8 +29,21 @@ class BookingService
     /** Durasi peminjaman minimal dalam menit */
     public const MIN_DURATION_MINUTES = 30;
 
+    /** Batas durasi maksimal (dalam menit) untuk persetujuan 1 tahap pada hari yang sama (6 jam) */
+    public const SINGLE_LEVEL_MAX_MINUTES = 360;
+
     /** Kapasitas jam operasional standar per bulan (22 hari kerja x 10 jam) */
     public const MONTHLY_STANDARD_HOURS = 220.0;
+
+    private ReportingService $reportingService;
+
+    /**
+     * @param  ReportingService|null  $reportingService  Layanan analitik pelaporan & Cost per KM.
+     */
+    public function __construct(?ReportingService $reportingService = null)
+    {
+        $this->reportingService = $reportingService ?? new ReportingService();
+    }
 
     /**
      * Memeriksa apakah dua rentang waktu saling beririsan (anti-double booking).
@@ -46,6 +63,55 @@ class BookingService
         Carbon $existingEnd
     ): bool {
         return $newStart->lt($existingEnd) && $newEnd->gt($existingStart);
+    }
+
+    /**
+     * Menentukan apakah peminjaman wajib melewati persetujuan Kepala Divisi (2 jenjang):
+     * - Durasi <= 6 jam (360 menit) pada hari kalender yang sama -> false (cukup 1 tahap Admin Armada).
+     * - Durasi > 6 jam ATAU lintas hari -> true (wajib Kepala Divisi -> Admin Armada).
+     *
+     * @param  Carbon  $startTime  Waktu mulai peminjaman.
+     * @param  Carbon  $endTime  Waktu selesai peminjaman.
+     * @return bool
+     */
+    public function requiresDivisionHeadApproval(Carbon $startTime, Carbon $endTime): bool
+    {
+        if (! $startTime->isSameDay($endTime)) {
+            return true;
+        }
+
+        return $startTime->diffInMinutes($endTime) > self::SINGLE_LEVEL_MAX_MINUTES;
+    }
+
+    /**
+     * Menentukan golongan SIM minimal yang diwajibkan untuk suatu jenis kendaraan.
+     * - mobil_dinas: minimal SIM_A
+     * - van_logistik: minimal SIM_B1
+     *
+     * @param  string  $vehicleType  Tipe kendaraan ('mobil_dinas' atau 'van_logistik').
+     * @return string
+     */
+    public function requiredMinimumLicenseForVehicleType(string $vehicleType): string
+    {
+        return $vehicleType === Vehicle::TYPE_VAN_LOGISTIK
+            ? Driver::LICENSE_SIM_B1
+            : Driver::LICENSE_SIM_A;
+    }
+
+    /**
+     * Memeriksa kecocokan golongan SIM pengemudi terhadap tipe kendaraan.
+     *
+     * @param  string  $licenseType  Golongan SIM pengemudi (SIM_A, SIM_B1, SIM_B2).
+     * @param  string  $vehicleType  Tipe kendaraan operasional.
+     * @return bool
+     */
+    public function isDriverLicenseCompatible(string $licenseType, string $vehicleType): bool
+    {
+        $driverRank = Driver::LICENSE_RANKS[$licenseType] ?? 0;
+        $requiredLicense = $this->requiredMinimumLicenseForVehicleType($vehicleType);
+        $requiredRank = Driver::LICENSE_RANKS[$requiredLicense] ?? 99;
+
+        return $driverRank >= $requiredRank;
     }
 
     /**
@@ -101,20 +167,26 @@ class BookingService
 
     /**
      * Mengambil daftar kendaraan berstatus 'available' yang bebas dari bentrok
-     * pada rentang waktu tertentu.
+     * pada rentang waktu tertentu, dengan dukungan scoping cabang.
      *
      * @param  Carbon  $startTime  Waktu mulai pencarian.
      * @param  Carbon  $endTime  Waktu selesai pencarian.
+     * @param  int|null  $branchId  Filter cabang opsional.
      * @return Collection<int, Vehicle>
      *
      * @throws BookingDomainException Jika rentang waktu pencarian tidak valid.
      */
-    public function getAvailableVehicles(Carbon $startTime, Carbon $endTime): Collection
-    {
+    public function getAvailableVehicles(
+        Carbon $startTime,
+        Carbon $endTime,
+        ?int $branchId = null
+    ): Collection {
         $this->validateScheduleWindow($startTime, $endTime);
 
         return Vehicle::query()
+            ->with('branch')
             ->where('status', Vehicle::STATUS_AVAILABLE)
+            ->when($branchId !== null, fn ($q) => $q->where('branch_id', $branchId))
             ->whereDoesntHave('bookings', function ($query) use ($startTime, $endTime): void {
                 $query->whereIn('status', Booking::ACTIVE_BLOCKING_STATUSES)
                     ->where('start_time', '<', $endTime)
@@ -126,13 +198,52 @@ class BookingService
     }
 
     /**
+     * Mengambil daftar pengemudi pool aktif yang memiliki SIM masih berlaku
+     * dan tidak memiliki penugasan bentrok pada rentang waktu yang dicari.
+     *
+     * @param  Carbon  $startTime  Waktu mulai perjalanan.
+     * @param  Carbon  $endTime  Waktu selesai perjalanan.
+     * @param  int|null  $branchId  Filter cabang opsional.
+     * @param  string|null  $vehicleType  Filter tipe kendaraan opsional untuk kecocokan SIM.
+     * @return Collection<int, Driver>
+     */
+    public function getAvailableDrivers(
+        Carbon $startTime,
+        Carbon $endTime,
+        ?int $branchId = null,
+        ?string $vehicleType = null
+    ): Collection {
+        $drivers = Driver::query()
+            ->with(['user', 'branch'])
+            ->where('status', '!=', Driver::STATUS_INACTIVE)
+            ->when($branchId !== null, fn ($q) => $q->where('branch_id', $branchId))
+            ->whereDate('license_expiry', '>=', $endTime->toDateString())
+            ->whereDoesntHave('bookings', function ($query) use ($startTime, $endTime): void {
+                $query->whereIn('status', Booking::ACTIVE_BLOCKING_STATUSES)
+                    ->where('start_time', '<', $endTime)
+                    ->where('end_time', '>', $startTime);
+            })
+            ->get();
+
+        if ($vehicleType !== null) {
+            $drivers = $drivers->filter(
+                fn (Driver $d): bool => $this->isDriverLicenseCompatible($d->license_type, $vehicleType)
+            )->values();
+        }
+
+        return new Collection($drivers->all());
+    }
+
+    /**
      * Membuat pengajuan peminjaman baru secara atomik dengan pessimistic row locking
-     * (SELECT ... FOR UPDATE) pada record kendaraan untuk mencegah race condition.
+     * (SELECT ... FOR UPDATE) pada kendaraan sekaligus pengemudi (bila dipilih),
+     * validasi SIM, scoping cabang, serta penentuan otomatis persetujuan berjenjang.
      *
      * @param  User  $employee  Karyawan yang mengajukan peminjaman.
      * @param  array{
      *     vehicle_id: int,
-     *     driver_name: string,
+     *     driver_id?: int|null,
+     *     driver_name?: string|null,
      *     purpose: string,
      *     destination: string,
      *     start_time: string,
@@ -140,7 +251,7 @@ class BookingService
      * }  $payload  Data pengajuan tervalidasi.
      * @return Booking
      *
-     * @throws BookingDomainException Jika kendaraan tidak aktif, jadwal tidak valid, atau bentrok.
+     * @throws BookingDomainException Jika kendaraan/driver tidak valid, SIM tidak sesuai, atau jadwal bentrok.
      */
     public function createBooking(User $employee, array $payload): Booking
     {
@@ -149,7 +260,7 @@ class BookingService
 
         $this->validateScheduleWindow($startTime, $endTime);
 
-        return DB::transaction(function () use ($employee, $payload, $startTime, $endTime): Booking {
+        $booking = DB::transaction(function () use ($employee, $payload, $startTime, $endTime): Booking {
             /** @var Vehicle|null $vehicle */
             $vehicle = Vehicle::query()
                 ->where('id', $payload['vehicle_id'])
@@ -160,30 +271,103 @@ class BookingService
                 throw new BookingDomainException('Kendaraan tidak ditemukan atau sedang tidak beroperasi.');
             }
 
-            $hasConflict = Booking::query()
+            if (
+                ! $employee->isSuperAdmin()
+                && $employee->branch_id !== null
+                && $vehicle->branch_id !== null
+                && $employee->branch_id !== $vehicle->branch_id
+            ) {
+                throw new BookingDomainException('Anda hanya dapat meminjam kendaraan yang terdaftar di cabang Anda.');
+            }
+
+            $hasVehicleConflict = Booking::query()
                 ->where('vehicle_id', $vehicle->id)
                 ->whereIn('status', Booking::ACTIVE_BLOCKING_STATUSES)
                 ->where('start_time', '<', $endTime)
                 ->where('end_time', '>', $startTime)
                 ->exists();
 
-            if ($hasConflict) {
+            if ($hasVehicleConflict) {
                 throw new BookingDomainException(
                     'Jadwal bentrok: kendaraan ini sudah dipesan pada rentang waktu tersebut.'
                 );
             }
 
+            $driverId = ! empty($payload['driver_id']) ? (int) $payload['driver_id'] : null;
+            $driverName = trim((string) ($payload['driver_name'] ?? ''));
+
+            if ($driverId !== null) {
+                /** @var Driver|null $driver */
+                $driver = Driver::query()
+                    ->with('user')
+                    ->where('id', $driverId)
+                    ->lockForUpdate()
+                    ->first();
+
+                if (! $driver || $driver->status === Driver::STATUS_INACTIVE) {
+                    throw new BookingDomainException('Pengemudi tidak ditemukan atau berstatus tidak aktif.');
+                }
+
+                if (
+                    $vehicle->branch_id !== null
+                    && $driver->branch_id !== null
+                    && $vehicle->branch_id !== $driver->branch_id
+                ) {
+                    throw new BookingDomainException('Pengemudi harus berasal dari cabang yang sama dengan kendaraan.');
+                }
+
+                if (! $driver->license_expiry || $driver->license_expiry->copy()->endOfDay()->lt($endTime)) {
+                    throw new BookingDomainException(
+                        'SIM pengemudi sudah atau akan kedaluwarsa sebelum jadwal peminjaman berakhir.'
+                    );
+                }
+
+                if (! $this->isDriverLicenseCompatible($driver->license_type, $vehicle->type)) {
+                    $minLicense = $this->requiredMinimumLicenseForVehicleType($vehicle->type);
+                    throw new BookingDomainException(
+                        "Golongan SIM pengemudi ({$driver->license_type}) tidak memenuhi syarat minimal ({$minLicense}) untuk jenis kendaraan {$vehicle->type}."
+                    );
+                }
+
+                $hasDriverConflict = Booking::query()
+                    ->where('driver_id', $driver->id)
+                    ->whereIn('status', Booking::ACTIVE_BLOCKING_STATUSES)
+                    ->where('start_time', '<', $endTime)
+                    ->where('end_time', '>', $startTime)
+                    ->exists();
+
+                if ($hasDriverConflict) {
+                    throw new BookingDomainException(
+                        'Jadwal bentrok: pengemudi ini sudah memiliki penugasan pada rentang waktu tersebut.'
+                    );
+                }
+
+                if ($driverName === '') {
+                    $driverName = $driver->user?->name ?? 'Pengemudi Pool';
+                }
+            }
+
+            if ($driverName === '') {
+                throw new BookingDomainException('Nama pengemudi wajib diisi untuk mode kemudi sendiri (self-drive).');
+            }
+
+            $initialStatus = $this->requiresDivisionHeadApproval($startTime, $endTime)
+                ? Booking::STATUS_PENDING_HEAD_APPROVAL
+                : Booking::STATUS_PENDING;
+
             $booking = Booking::create([
                 'booking_code' => $this->generateBookingCode(),
+                'branch_id' => $vehicle->branch_id ?? $employee->branch_id,
                 'user_id' => $employee->id,
                 'vehicle_id' => $vehicle->id,
                 'division_id' => $employee->division_id,
-                'driver_name' => $payload['driver_name'],
+                'driver_id' => $driverId,
+                'driver_name' => $driverName,
                 'purpose' => $payload['purpose'],
                 'destination' => $payload['destination'],
                 'start_time' => $startTime,
                 'end_time' => $endTime,
-                'status' => Booking::STATUS_PENDING,
+                'status' => $initialStatus,
             ]);
 
             VehicleLog::create([
@@ -195,18 +379,22 @@ class BookingService
                 'logged_at' => Carbon::now(),
             ]);
 
-            return $booking->load(['vehicle', 'division']);
+            return $booking->load(['vehicle', 'division', 'branch', 'driver.user', 'user']);
         }, 3);
+
+        $this->dispatchCreationNotifications($booking);
+
+        return $booking;
     }
 
     /**
-     * Membatalkan pengajuan peminjaman milik karyawan selama status masih pending.
+     * Membatalkan pengajuan peminjaman milik karyawan selama belum disetujui final.
      *
      * @param  Booking  $booking  Transaksi peminjaman yang akan dibatalkan.
      * @param  User  $employee  Karyawan pemilik pengajuan.
      * @return Booking
      *
-     * @throws BookingDomainException Jika bukan pemilik atau status bukan pending.
+     * @throws BookingDomainException Jika bukan pemilik atau status sudah final.
      */
     public function cancelBooking(Booking $booking, User $employee): Booking
     {
@@ -217,8 +405,8 @@ class BookingService
         return DB::transaction(function () use ($booking, $employee): Booking {
             $locked = Booking::query()->where('id', $booking->id)->lockForUpdate()->firstOrFail();
 
-            if ($locked->status !== Booking::STATUS_PENDING) {
-                throw new BookingDomainException('Hanya pengajuan berstatus pending yang dapat dibatalkan.');
+            if (! in_array($locked->status, Booking::CANCELLABLE_STATUSES, true)) {
+                throw new BookingDomainException('Hanya pengajuan yang masih menunggu persetujuan yang dapat dibatalkan.');
             }
 
             $locked->update(['status' => Booking::STATUS_CANCELLED]);
@@ -228,7 +416,7 @@ class BookingService
                 'booking_id' => $locked->id,
                 'recorded_by' => $employee->id,
                 'log_type' => 'cancelled',
-                'notes' => 'Dibatalkan oleh pemohon sebelum persetujuan.',
+                'notes' => 'Dibatalkan oleh pemohon sebelum persetujuan final.',
                 'logged_at' => Carbon::now(),
             ]);
 
@@ -237,25 +425,156 @@ class BookingService
     }
 
     /**
-     * Menyetujui pengajuan peminjaman oleh Administrator.
+     * Menyetujui pengajuan tahap pertama oleh Kepala Divisi (division_head),
+     * meneruskan status dari pending_head_approval menjadi pending_admin_approval.
+     *
+     * @param  Booking  $booking  Pengajuan peminjaman berdurasi > 6 jam / lintas hari.
+     * @param  User  $divisionHead  Pejabat Kepala Divisi yang menyetujui.
+     * @param  string|null  $notes  Catatan persetujuan opsional.
+     * @return Booking
+     *
+     * @throws BookingDomainException Jika role/divisi tidak sesuai atau status bukan pending_head_approval.
+     */
+    public function approveByDivisionHead(Booking $booking, User $divisionHead, ?string $notes = null): Booking
+    {
+        $this->assertDivisionHeadAuthority($booking, $divisionHead);
+
+        $updated = DB::transaction(function () use ($booking, $divisionHead, $notes): Booking {
+            $locked = Booking::query()->where('id', $booking->id)->lockForUpdate()->firstOrFail();
+
+            if ($locked->status !== Booking::STATUS_PENDING_HEAD_APPROVAL) {
+                throw new BookingDomainException(
+                    'Pengajuan ini tidak sedang menunggu persetujuan Kepala Divisi.'
+                );
+            }
+
+            $locked->update([
+                'status' => Booking::STATUS_PENDING_ADMIN_APPROVAL,
+                'rejection_reason' => null,
+            ]);
+
+            BookingApproval::create([
+                'booking_id' => $locked->id,
+                'approver_id' => $divisionHead->id,
+                'level' => BookingApproval::LEVEL_DIVISION_HEAD,
+                'decision' => BookingApproval::DECISION_APPROVED,
+                'notes' => $notes,
+                'decided_at' => Carbon::now(),
+            ]);
+
+            VehicleLog::create([
+                'vehicle_id' => $locked->vehicle_id,
+                'booking_id' => $locked->id,
+                'recorded_by' => $divisionHead->id,
+                'log_type' => 'approved',
+                'notes' => 'Tahap 1 disetujui Kepala Divisi '.$divisionHead->name.($notes ? " ({$notes})" : ''),
+                'logged_at' => Carbon::now(),
+            ]);
+
+            return $locked->load(['user', 'vehicle', 'division', 'driver.user']);
+        });
+
+        $this->dispatchDivisionHeadApprovedNotifications($updated);
+
+        return $updated;
+    }
+
+    /**
+     * Menolak pengajuan tahap pertama oleh Kepala Divisi beserta alasan penolakan.
+     *
+     * @param  Booking  $booking  Pengajuan peminjaman yang akan ditolak.
+     * @param  User  $divisionHead  Kepala Divisi yang menolak.
+     * @param  string  $reason  Alasan penolakan wajib.
+     * @return Booking
+     *
+     * @throws BookingDomainException Jika role/divisi tidak sesuai atau status bukan pending_head_approval.
+     */
+    public function rejectByDivisionHead(Booking $booking, User $divisionHead, string $reason): Booking
+    {
+        $this->assertDivisionHeadAuthority($booking, $divisionHead);
+
+        $updated = DB::transaction(function () use ($booking, $divisionHead, $reason): Booking {
+            $locked = Booking::query()->where('id', $booking->id)->lockForUpdate()->firstOrFail();
+
+            if ($locked->status !== Booking::STATUS_PENDING_HEAD_APPROVAL) {
+                throw new BookingDomainException(
+                    'Pengajuan ini tidak sedang menunggu persetujuan Kepala Divisi.'
+                );
+            }
+
+            $locked->update([
+                'status' => Booking::STATUS_REJECTED,
+                'approved_by' => $divisionHead->id,
+                'approved_at' => Carbon::now(),
+                'rejection_reason' => $reason,
+            ]);
+
+            BookingApproval::create([
+                'booking_id' => $locked->id,
+                'approver_id' => $divisionHead->id,
+                'level' => BookingApproval::LEVEL_DIVISION_HEAD,
+                'decision' => BookingApproval::DECISION_REJECTED,
+                'notes' => $reason,
+                'decided_at' => Carbon::now(),
+            ]);
+
+            VehicleLog::create([
+                'vehicle_id' => $locked->vehicle_id,
+                'booking_id' => $locked->id,
+                'recorded_by' => $divisionHead->id,
+                'log_type' => 'rejected',
+                'notes' => 'Ditolak Kepala Divisi: '.$reason,
+                'logged_at' => Carbon::now(),
+            ]);
+
+            return $locked->load(['user', 'vehicle']);
+        });
+
+        $this->notifySafe(
+            $updated->user,
+            new BookingStatusNotification(
+                $updated,
+                'rejected',
+                'Pengajuan Ditolak Kepala Divisi',
+                "Pengajuan {$updated->booking_code} ditolak oleh Kepala Divisi: {$reason}"
+            )
+        );
+
+        return $updated;
+    }
+
+    /**
+     * Menyetujui pengajuan peminjaman tahap akhir oleh Administrator Armada.
      *
      * @param  Booking  $booking  Pengajuan yang akan disetujui.
      * @param  User  $admin  Administrator yang memproses.
+     * @param  string|null  $notes  Catatan persetujuan opsional.
      * @return Booking
      *
-     * @throws BookingDomainException Jika status tidak pending atau terdapat bentrok jadwal.
+     * @throws BookingDomainException Jika cabang tidak sesuai, belum disetujui Kadiv, atau terdapat bentrok jadwal.
      */
-    public function approveBooking(Booking $booking, User $admin): Booking
+    public function approveBooking(Booking $booking, User $admin, ?string $notes = null): Booking
     {
-        return DB::transaction(function () use ($booking, $admin): Booking {
+        $this->assertBranchAdminAuthority($booking->branch_id, $admin);
+
+        $updated = DB::transaction(function () use ($booking, $admin, $notes): Booking {
             Vehicle::query()->where('id', $booking->vehicle_id)->lockForUpdate()->firstOrFail();
+            if ($booking->driver_id !== null) {
+                Driver::query()->where('id', $booking->driver_id)->lockForUpdate()->first();
+            }
             $locked = Booking::query()->where('id', $booking->id)->lockForUpdate()->firstOrFail();
 
-            if ($locked->status !== Booking::STATUS_PENDING) {
+            if ($locked->status === Booking::STATUS_PENDING_HEAD_APPROVAL) {
+                throw new BookingDomainException(
+                    'Pengajuan ini wajib memperoleh persetujuan Kepala Divisi terlebih dahulu.'
+                );
+            }
+
+            if (! in_array($locked->status, [Booking::STATUS_PENDING, Booking::STATUS_PENDING_ADMIN_APPROVAL], true)) {
                 throw new BookingDomainException('Hanya pengajuan berstatus pending yang dapat disetujui.');
             }
 
-            $conflict = Booking::query()
+            $vehicleConflict = Booking::query()
                 ->where('vehicle_id', $locked->vehicle_id)
                 ->where('id', '!=', $locked->id)
                 ->where('status', Booking::STATUS_APPROVED)
@@ -263,15 +582,42 @@ class BookingService
                 ->where('end_time', '>', $locked->start_time)
                 ->exists();
 
-            if ($conflict) {
-                throw new BookingDomainException('Tidak dapat menyetujui: terdapat jadwal approved yang bentrok.');
+            if ($vehicleConflict) {
+                throw new BookingDomainException('Tidak dapat menyetujui: terdapat jadwal approved yang bentrok pada kendaraan.');
             }
+
+            if ($locked->driver_id !== null) {
+                $driverConflict = Booking::query()
+                    ->where('driver_id', $locked->driver_id)
+                    ->where('id', '!=', $locked->id)
+                    ->where('status', Booking::STATUS_APPROVED)
+                    ->where('start_time', '<', $locked->end_time)
+                    ->where('end_time', '>', $locked->start_time)
+                    ->exists();
+
+                if ($driverConflict) {
+                    throw new BookingDomainException(
+                        'Tidak dapat menyetujui: pengemudi sudah memiliki jadwal approved yang bentrok.'
+                    );
+                }
+            }
+
+            $now = Carbon::now();
 
             $locked->update([
                 'status' => Booking::STATUS_APPROVED,
                 'approved_by' => $admin->id,
-                'approved_at' => Carbon::now(),
+                'approved_at' => $now,
                 'rejection_reason' => null,
+            ]);
+
+            BookingApproval::create([
+                'booking_id' => $locked->id,
+                'approver_id' => $admin->id,
+                'level' => BookingApproval::LEVEL_ADMIN,
+                'decision' => BookingApproval::DECISION_APPROVED,
+                'notes' => $notes,
+                'decided_at' => $now,
             ]);
 
             VehicleLog::create([
@@ -280,11 +626,36 @@ class BookingService
                 'recorded_by' => $admin->id,
                 'log_type' => 'approved',
                 'notes' => 'Disetujui oleh admin '.$admin->name,
-                'logged_at' => Carbon::now(),
+                'logged_at' => $now,
             ]);
 
-            return $locked;
+            return $locked->load(['user', 'vehicle', 'driver.user']);
         });
+
+        $this->notifySafe(
+            $updated->user,
+            new BookingStatusNotification(
+                $updated,
+                'approved',
+                'Pengajuan Peminjaman Disetujui',
+                "Pengajuan {$updated->booking_code} ({$updated->vehicle?->plate_number}) telah disetujui dan siap digunakan."
+            )
+        );
+
+        $driverUser = $updated->driver?->user;
+        if ($driverUser && $driverUser->id !== $updated->user_id) {
+            $this->notifySafe(
+                $driverUser,
+                new BookingStatusNotification(
+                    $updated,
+                    'driver_assigned',
+                    'Penugasan Perjalanan Baru',
+                    "Anda ditugaskan mengemudikan {$updated->vehicle?->plate_number} menuju {$updated->destination} ({$updated->booking_code})."
+                )
+            );
+        }
+
+        return $updated;
     }
 
     /**
@@ -295,22 +666,35 @@ class BookingService
      * @param  string  $reason  Alasan penolakan.
      * @return Booking
      *
-     * @throws BookingDomainException Jika status tidak pending.
+     * @throws BookingDomainException Jika status tidak valid atau cabang tidak sesuai.
      */
     public function rejectBooking(Booking $booking, User $admin, string $reason): Booking
     {
-        return DB::transaction(function () use ($booking, $admin, $reason): Booking {
+        $this->assertBranchAdminAuthority($booking->branch_id, $admin);
+
+        $updated = DB::transaction(function () use ($booking, $admin, $reason): Booking {
             $locked = Booking::query()->where('id', $booking->id)->lockForUpdate()->firstOrFail();
 
-            if ($locked->status !== Booking::STATUS_PENDING) {
-                throw new BookingDomainException('Hanya pengajuan berstatus pending yang dapat ditolak.');
+            if (! in_array($locked->status, [Booking::STATUS_PENDING, Booking::STATUS_PENDING_ADMIN_APPROVAL], true)) {
+                throw new BookingDomainException('Hanya pengajuan berstatus pending yang dapat ditolak oleh Admin.');
             }
+
+            $now = Carbon::now();
 
             $locked->update([
                 'status' => Booking::STATUS_REJECTED,
                 'approved_by' => $admin->id,
-                'approved_at' => Carbon::now(),
+                'approved_at' => $now,
                 'rejection_reason' => $reason,
+            ]);
+
+            BookingApproval::create([
+                'booking_id' => $locked->id,
+                'approver_id' => $admin->id,
+                'level' => BookingApproval::LEVEL_ADMIN,
+                'decision' => BookingApproval::DECISION_REJECTED,
+                'notes' => $reason,
+                'decided_at' => $now,
             ]);
 
             VehicleLog::create([
@@ -319,40 +703,125 @@ class BookingService
                 'recorded_by' => $admin->id,
                 'log_type' => 'rejected',
                 'notes' => 'Ditolak: '.$reason,
-                'logged_at' => Carbon::now(),
+                'logged_at' => $now,
             ]);
 
-            return $locked;
+            return $locked->load(['user', 'vehicle']);
+        });
+
+        $this->notifySafe(
+            $updated->user,
+            new BookingStatusNotification(
+                $updated,
+                'rejected',
+                'Pengajuan Peminjaman Ditolak',
+                "Pengajuan {$updated->booking_code} ditolak oleh Admin Armada: {$reason}"
+            )
+        );
+
+        return $updated;
+    }
+
+    /**
+     * Mencatat keberangkatan (check-out) oleh pengemudi pada Portal Pengemudi (/driver/trips),
+     * menyimpan KM awal dan mengubah status pengemudi menjadi on_duty.
+     *
+     * @param  Booking  $booking  Penugasan perjalanan berstatus approved.
+     * @param  User  $driverUser  Akun user pengemudi yang sedang login.
+     * @param  array{start_odometer: int, notes?: string|null}  $payload  Data KM awal keberangkatan.
+     * @return VehicleLog
+     *
+     * @throws BookingDomainException Jika bukan penugasan miliknya, status bukan approved, atau KM tidak valid.
+     */
+    public function checkOutTrip(Booking $booking, User $driverUser, array $payload): VehicleLog
+    {
+        return DB::transaction(function () use ($booking, $driverUser, $payload): VehicleLog {
+            $vehicle = Vehicle::query()->where('id', $booking->vehicle_id)->lockForUpdate()->firstOrFail();
+            $locked = Booking::query()->with('checkoutLog')->where('id', $booking->id)->lockForUpdate()->firstOrFail();
+
+            if (! $locked->driver_id) {
+                throw new BookingDomainException('Transaksi ini tidak menggunakan pengemudi pool.');
+            }
+
+            $driver = Driver::query()->where('id', $locked->driver_id)->lockForUpdate()->firstOrFail();
+
+            if ($driver->user_id !== $driverUser->id) {
+                throw new BookingDomainException('Anda hanya dapat melakukan check-out pada jadwal penugasan Anda sendiri.');
+            }
+
+            if ($locked->status !== Booking::STATUS_APPROVED) {
+                throw new BookingDomainException('Hanya jadwal berstatus approved yang dapat di-check-out.');
+            }
+
+            if ($locked->checkoutLog !== null) {
+                throw new BookingDomainException('Perjalanan ini sudah melakukan check-out sebelumnya.');
+            }
+
+            $startOdometer = (int) $payload['start_odometer'];
+            if ($startOdometer < $vehicle->current_odometer) {
+                throw new BookingDomainException(
+                    "KM awal ({$startOdometer} km) tidak boleh lebih kecil dari odometer kendaraan saat ini ({$vehicle->current_odometer} km)."
+                );
+            }
+
+            if ($startOdometer > $vehicle->current_odometer) {
+                $vehicle->update(['current_odometer' => $startOdometer]);
+            }
+
+            $driver->update(['status' => Driver::STATUS_ON_DUTY]);
+
+            return VehicleLog::create([
+                'vehicle_id' => $vehicle->id,
+                'booking_id' => $locked->id,
+                'recorded_by' => $driverUser->id,
+                'log_type' => 'checked_out',
+                'odometer_start' => $startOdometer,
+                'notes' => $payload['notes'] ?? 'Pengemudi memulai perjalanan (check-out).',
+                'logged_at' => Carbon::now(),
+            ]);
         });
     }
 
     /**
-     * Mencatat pengembalian kendaraan, memperbarui odometer terakhir pada master kendaraan,
-     * dan mengubah status transaksi menjadi completed.
+     * Mencatat penyelesaian perjalanan (check-in) oleh pengemudi melalui Portal Pengemudi,
+     * mencatat KM akhir, kondisi kendaraan, biaya operasional, serta menutup transaksi.
      *
-     * @param  Booking  $booking  Peminjaman berstatus approved yang dikembalikan.
-     * @param  User  $admin  Administrator yang mencatat pengembalian.
+     * @param  Booking  $booking  Penugasan perjalanan berstatus approved.
+     * @param  User  $driverUser  Akun user pengemudi yang sedang login.
      * @param  array{
      *     end_odometer: int,
      *     fuel_level: string,
      *     condition_status: string,
+     *     fuel_cost?: float|int|string|null,
+     *     toll_cost?: float|int|string|null,
+     *     other_cost?: float|int|string|null,
      *     notes?: string|null
-     * }  $payload  Data kondisi dan odometer pengembalian.
+     * }  $payload  Data pengembalian check-in pengemudi.
      * @return VehicleLog
      *
-     * @throws BookingDomainException Jika status bukan approved atau odometer akhir lebih kecil dari awal.
+     * @throws BookingDomainException Jika bukan penugasan miliknya atau odometer akhir tidak valid.
      */
-    public function recordReturn(Booking $booking, User $admin, array $payload): VehicleLog
+    public function checkInTrip(Booking $booking, User $driverUser, array $payload): VehicleLog
     {
-        return DB::transaction(function () use ($booking, $admin, $payload): VehicleLog {
+        $log = DB::transaction(function () use ($booking, $driverUser, $payload): VehicleLog {
             $vehicle = Vehicle::query()->where('id', $booking->vehicle_id)->lockForUpdate()->firstOrFail();
-            $locked = Booking::query()->where('id', $booking->id)->lockForUpdate()->firstOrFail();
+            $locked = Booking::query()->with('checkoutLog')->where('id', $booking->id)->lockForUpdate()->firstOrFail();
 
-            if ($locked->status !== Booking::STATUS_APPROVED) {
-                throw new BookingDomainException('Hanya peminjaman berstatus approved yang dapat dikembalikan.');
+            if (! $locked->driver_id) {
+                throw new BookingDomainException('Transaksi ini tidak menggunakan pengemudi pool.');
             }
 
-            $startOdometer = $vehicle->current_odometer;
+            $driver = Driver::query()->where('id', $locked->driver_id)->lockForUpdate()->firstOrFail();
+
+            if ($driver->user_id !== $driverUser->id) {
+                throw new BookingDomainException('Anda hanya dapat melakukan check-in pada jadwal penugasan Anda sendiri.');
+            }
+
+            if ($locked->status !== Booking::STATUS_APPROVED) {
+                throw new BookingDomainException('Hanya perjalanan berstatus approved yang dapat di-check-in.');
+            }
+
+            $startOdometer = $locked->checkoutLog?->odometer_start ?? $vehicle->current_odometer;
             $endOdometer = (int) $payload['end_odometer'];
 
             if ($endOdometer < $startOdometer) {
@@ -370,6 +839,87 @@ class BookingService
                     : $vehicle->status,
             ]);
 
+            $driver->update(['status' => Driver::STATUS_AVAILABLE]);
+
+            return VehicleLog::create([
+                'vehicle_id' => $vehicle->id,
+                'booking_id' => $locked->id,
+                'recorded_by' => $driverUser->id,
+                'log_type' => 'returned',
+                'odometer_start' => $startOdometer,
+                'odometer_end' => $endOdometer,
+                'distance_km' => $endOdometer - $startOdometer,
+                'fuel_cost' => (float) ($payload['fuel_cost'] ?? 0),
+                'toll_cost' => (float) ($payload['toll_cost'] ?? 0),
+                'other_cost' => (float) ($payload['other_cost'] ?? 0),
+                'fuel_level' => $payload['fuel_level'],
+                'condition_status' => $payload['condition_status'],
+                'notes' => $payload['notes'] ?? 'Check-in selesai melalui Portal Pengemudi.',
+                'logged_at' => Carbon::now(),
+            ]);
+        });
+
+        $this->dispatchReturnNotifications($booking->fresh(['user', 'vehicle']) ?? $booking, $log);
+
+        return $log;
+    }
+
+    /**
+     * Mencatat pengembalian kendaraan oleh Administrator, memperbarui odometer terakhir
+     * dan biaya perjalanan (fuel_cost, toll_cost, other_cost), serta menyelesaikan booking.
+     *
+     * @param  Booking  $booking  Peminjaman berstatus approved yang dikembalikan.
+     * @param  User  $admin  Administrator yang mencatat pengembalian.
+     * @param  array{
+     *     end_odometer: int,
+     *     fuel_level: string,
+     *     condition_status: string,
+     *     fuel_cost?: float|int|string|null,
+     *     toll_cost?: float|int|string|null,
+     *     other_cost?: float|int|string|null,
+     *     notes?: string|null
+     * }  $payload  Data kondisi, odometer, dan biaya perjalanan.
+     * @return VehicleLog
+     *
+     * @throws BookingDomainException Jika status bukan approved, cabang tidak sesuai, atau odometer tidak valid.
+     */
+    public function recordReturn(Booking $booking, User $admin, array $payload): VehicleLog
+    {
+        $this->assertBranchAdminAuthority($booking->branch_id, $admin);
+
+        $log = DB::transaction(function () use ($booking, $admin, $payload): VehicleLog {
+            $vehicle = Vehicle::query()->where('id', $booking->vehicle_id)->lockForUpdate()->firstOrFail();
+            $locked = Booking::query()->with('checkoutLog')->where('id', $booking->id)->lockForUpdate()->firstOrFail();
+
+            if ($locked->status !== Booking::STATUS_APPROVED) {
+                throw new BookingDomainException('Hanya peminjaman berstatus approved yang dapat dikembalikan.');
+            }
+
+            $startOdometer = $locked->checkoutLog?->odometer_start ?? $vehicle->current_odometer;
+            $endOdometer = (int) $payload['end_odometer'];
+
+            if ($endOdometer < $startOdometer) {
+                throw new BookingDomainException(
+                    "Odometer akhir ({$endOdometer} km) tidak boleh lebih kecil dari odometer awal ({$startOdometer} km)."
+                );
+            }
+
+            $locked->update(['status' => Booking::STATUS_COMPLETED]);
+
+            $vehicle->update([
+                'current_odometer' => $endOdometer,
+                'status' => $payload['condition_status'] === 'major_damage'
+                    ? Vehicle::STATUS_MAINTENANCE
+                    : $vehicle->status,
+            ]);
+
+            if ($locked->driver_id !== null) {
+                Driver::query()
+                    ->where('id', $locked->driver_id)
+                    ->where('status', Driver::STATUS_ON_DUTY)
+                    ->update(['status' => Driver::STATUS_AVAILABLE]);
+            }
+
             return VehicleLog::create([
                 'vehicle_id' => $vehicle->id,
                 'booking_id' => $locked->id,
@@ -378,120 +928,404 @@ class BookingService
                 'odometer_start' => $startOdometer,
                 'odometer_end' => $endOdometer,
                 'distance_km' => $endOdometer - $startOdometer,
+                'fuel_cost' => (float) ($payload['fuel_cost'] ?? 0),
+                'toll_cost' => (float) ($payload['toll_cost'] ?? 0),
+                'other_cost' => (float) ($payload['other_cost'] ?? 0),
                 'fuel_level' => $payload['fuel_level'],
                 'condition_status' => $payload['condition_status'],
                 'notes' => $payload['notes'] ?? null,
                 'logged_at' => Carbon::now(),
             ]);
         });
+
+        $this->dispatchReturnNotifications($booking->fresh(['user', 'vehicle']) ?? $booking, $log);
+
+        return $log;
     }
 
     /**
-     * Menghitung persentase utilisasi kendaraan berdasarkan total jam terpakai
-     * terhadap kapasitas jam operasional standar.
+     * Mencatat riwayat perawatan berkala kendaraan dan memperbarui last_service_odometer.
+     *
+     * @param  Vehicle  $vehicle  Kendaraan yang diservis.
+     * @param  User  $admin  Administrator pencatat.
+     * @param  array{
+     *     service_date: string,
+     *     odometer_at_service: int,
+     *     description: string,
+     *     cost: float|int|string,
+     *     restore_available?: bool
+     * }  $payload  Data servis berkala.
+     * @return MaintenanceRecord
+     *
+     * @throws BookingDomainException Jika cabang tidak sesuai atau data odometer tidak valid.
+     */
+    public function recordMaintenance(Vehicle $vehicle, User $admin, array $payload): MaintenanceRecord
+    {
+        $this->assertBranchAdminAuthority($vehicle->branch_id, $admin);
+
+        return DB::transaction(function () use ($vehicle, $admin, $payload): MaintenanceRecord {
+            $lockedVehicle = Vehicle::query()->where('id', $vehicle->id)->lockForUpdate()->firstOrFail();
+            $serviceOdometer = (int) $payload['odometer_at_service'];
+
+            if ($serviceOdometer < (int) ($lockedVehicle->last_service_odometer ?? 0)) {
+                throw new BookingDomainException(
+                    'Odometer saat servis tidak boleh lebih kecil dari catatan servis terakhir.'
+                );
+            }
+
+            $record = MaintenanceRecord::create([
+                'vehicle_id' => $lockedVehicle->id,
+                'service_date' => $payload['service_date'],
+                'odometer_at_service' => $serviceOdometer,
+                'description' => $payload['description'],
+                'cost' => (float) $payload['cost'],
+                'recorded_by' => $admin->id,
+            ]);
+
+            $lockedVehicle->update([
+                'last_service_odometer' => $serviceOdometer,
+                'current_odometer' => max((int) $lockedVehicle->current_odometer, $serviceOdometer),
+                'status' => ! empty($payload['restore_available'])
+                    ? Vehicle::STATUS_AVAILABLE
+                    : $lockedVehicle->status,
+            ]);
+
+            VehicleLog::create([
+                'vehicle_id' => $lockedVehicle->id,
+                'booking_id' => null,
+                'recorded_by' => $admin->id,
+                'log_type' => 'maintenance',
+                'odometer_start' => $lockedVehicle->current_odometer,
+                'odometer_end' => max((int) $lockedVehicle->current_odometer, $serviceOdometer),
+                'distance_km' => 0,
+                'notes' => 'Servis berkala: '.$payload['description'],
+                'logged_at' => Carbon::now(),
+            ]);
+
+            return $record;
+        });
+    }
+
+    /**
+     * Menghitung persentase utilisasi kendaraan berdasarkan total jam terpakai.
      *
      * @param  float  $usedHours  Total jam pemakaian aktual dalam periode.
      * @param  float  $availableHours  Total jam operasional tersedia (default 220 jam/bulan).
-     * @return float  Persentase utilisasi dibulatkan 2 angka desimal.
-     *
-     * @throws BookingDomainException Jika jam terpakai negatif atau kapasitas <= 0.
+     * @return float
      */
     public function calculateUtilizationPercentage(
         float $usedHours,
         float $availableHours = self::MONTHLY_STANDARD_HOURS
     ): float {
-        if ($usedHours < 0) {
-            throw new BookingDomainException('Total jam pemakaian tidak boleh bernilai negatif.');
-        }
-
-        if ($availableHours <= 0) {
-            throw new BookingDomainException('Kapasitas jam operasional harus lebih besar dari nol.');
-        }
-
-        return round(($usedHours / $availableHours) * 100, 2);
+        return $this->reportingService->calculateUtilizationPercentage($usedHours, $availableHours);
     }
 
     /**
-     * Menyusun laporan frekuensi peminjaman, total durasi jam, dan jarak tempuh per divisi
-     * termasuk divisi dengan 0 peminjaman pada bulan terpilih.
+     * Menghitung Cost per KM secara presisi.
      *
-     * @param  Carbon  $monthStart  Awal bulan (mis. 2026-11-01 00:00:00).
+     * @param  float  $totalCost  Total biaya (Rp).
+     * @param  int|float  $totalDistanceKm  Total jarak tempuh (KM).
+     * @return float
+     */
+    public function calculateCostPerKm(float $totalCost, int|float $totalDistanceKm): float
+    {
+        return $this->reportingService->calculateCostPerKm($totalCost, $totalDistanceKm);
+    }
+
+    /**
+     * Menentukan badge rekomendasi utilisasi otomatis.
+     *
+     * @param  float  $utilizationPercent  Persentase utilisasi.
+     * @return string
+     */
+    public function getUtilizationRecommendation(float $utilizationPercent): string
+    {
+        return $this->reportingService->getUtilizationRecommendation($utilizationPercent);
+    }
+
+    /**
+     * Menyusun laporan pemakaian dan Cost per KM per divisi.
+     *
+     * @param  Carbon  $monthStart  Awal bulan laporan.
      * @param  Carbon  $monthEnd  Awal bulan berikutnya (eksklusif).
+     * @param  int|null  $branchId  Filter cabang opsional.
      * @return SupportCollection<int, array<string, mixed>>
      */
-    public function getDivisionUsageReport(Carbon $monthStart, Carbon $monthEnd): SupportCollection
-    {
-        $divisions = Division::query()
-            ->with(['bookings' => function ($query) use ($monthStart, $monthEnd): void {
-                $query->whereIn('status', [Booking::STATUS_APPROVED, Booking::STATUS_COMPLETED])
-                    ->where('start_time', '>=', $monthStart)
-                    ->where('start_time', '<', $monthEnd)
-                    ->with('returnLog');
-            }])
-            ->orderBy('name')
-            ->get();
-
-        return $divisions->map(function (Division $division): array {
-            $totalMinutes = $division->bookings->sum(
-                fn (Booking $b): int => (int) $b->start_time->diffInMinutes($b->end_time)
-            );
-            $totalDistance = $division->bookings->sum(
-                fn (Booking $b): int => (int) ($b->returnLog?->distance_km ?? 0)
-            );
-
-            return [
-                'division_code' => $division->code,
-                'division_name' => $division->name,
-                'total_bookings' => $division->bookings->count(),
-                'total_hours' => round($totalMinutes / 60, 2),
-                'total_distance_km' => $totalDistance,
-            ];
-        })->sortByDesc('total_bookings')->values();
+    public function getDivisionUsageReport(
+        Carbon $monthStart,
+        Carbon $monthEnd,
+        ?int $branchId = null
+    ): SupportCollection {
+        return $this->reportingService->getDivisionUsageReport($monthStart, $monthEnd, $branchId);
     }
 
     /**
-     * Menyusun laporan utilisasi bulanan per kendaraan dengan pemotongan durasi
-     * tepat pada batas awal dan akhir bulan.
+     * Menyusun laporan utilisasi bulanan, Cost per KM, dan rekomendasi per kendaraan.
      *
      * @param  Carbon  $monthStart  Awal bulan laporan.
      * @param  Carbon  $monthEnd  Awal bulan berikutnya (eksklusif).
      * @param  float  $availableHours  Kapasitas jam operasional bulanan.
+     * @param  int|null  $branchId  Filter cabang opsional.
      * @return SupportCollection<int, array<string, mixed>>
      */
     public function getMonthlyUtilizationReport(
         Carbon $monthStart,
         Carbon $monthEnd,
+        float $availableHours = self::MONTHLY_STANDARD_HOURS,
+        ?int $branchId = null
+    ): SupportCollection {
+        return $this->reportingService->getMonthlyUtilizationReport(
+            $monthStart,
+            $monthEnd,
+            $availableHours,
+            $branchId
+        );
+    }
+
+    /**
+     * Menyusun laporan perbandingan utilisasi dan biaya lintas cabang untuk super_admin.
+     *
+     * @param  Carbon  $monthStart  Awal bulan laporan.
+     * @param  Carbon  $monthEnd  Awal bulan berikutnya (eksklusif).
+     * @param  float  $availableHours  Kapasitas jam operasional bulanan per unit.
+     * @return SupportCollection<int, array<string, mixed>>
+     */
+    public function getBranchComparisonReport(
+        Carbon $monthStart,
+        Carbon $monthEnd,
         float $availableHours = self::MONTHLY_STANDARD_HOURS
     ): SupportCollection {
-        $vehicles = Vehicle::query()
-            ->with(['bookings' => function ($query) use ($monthStart, $monthEnd): void {
-                $query->whereIn('status', [Booking::STATUS_APPROVED, Booking::STATUS_COMPLETED])
-                    ->where('start_time', '<', $monthEnd)
-                    ->where('end_time', '>', $monthStart);
-            }])
-            ->orderBy('plate_number')
+        return $this->reportingService->getBranchComparisonReport($monthStart, $monthEnd, $availableHours);
+    }
+
+    /**
+     * Mengambil daftar peringatan perawatan preventif odometer & dokumen jatuh tempo.
+     *
+     * @param  int|null  $branchId  Filter cabang opsional.
+     * @param  Carbon|null  $referenceDate  Tanggal acuan pengecekan.
+     * @return SupportCollection<int, array<string, mixed>>
+     */
+    public function getMaintenanceAndDocumentAlerts(
+        ?int $branchId = null,
+        ?Carbon $referenceDate = null
+    ): SupportCollection {
+        return $this->reportingService->getMaintenanceAndDocumentAlerts($branchId, $referenceDate);
+    }
+
+    /**
+     * Memastikan Kepala Divisi memiliki otoritas atas divisi dan cabang peminjaman.
+     *
+     * @param  Booking  $booking  Transaksi target.
+     * @param  User  $divisionHead  Pejabat yang memproses.
+     * @return void
+     *
+     * @throws BookingDomainException Jika tidak berwenang.
+     */
+    private function assertDivisionHeadAuthority(Booking $booking, User $divisionHead): void
+    {
+        if (! $divisionHead->isDivisionHead() && ! $divisionHead->isSuperAdmin()) {
+            throw new BookingDomainException('Hanya Kepala Divisi yang berwenang memproses persetujuan tahap ini.');
+        }
+
+        if (! $divisionHead->isSuperAdmin() && $divisionHead->division_id !== $booking->division_id) {
+            throw new BookingDomainException('Anda hanya dapat menyetujui pengajuan dari divisi Anda sendiri.');
+        }
+
+        if (
+            ! $divisionHead->isSuperAdmin()
+            && $divisionHead->branch_id !== null
+            && $booking->branch_id !== null
+            && $divisionHead->branch_id !== $booking->branch_id
+        ) {
+            throw new BookingDomainException('Anda hanya dapat memproses pengajuan dari cabang Anda sendiri.');
+        }
+    }
+
+    /**
+     * Memastikan Admin Cabang hanya memproses entitas di cabangnya sendiri (kecuali Super Admin).
+     *
+     * @param  int|null  $entityBranchId  ID cabang transaksi atau kendaraan.
+     * @param  User  $admin  Administrator yang memproses.
+     * @return void
+     *
+     * @throws BookingDomainException Jika admin berasal dari cabang berbeda.
+     */
+    private function assertBranchAdminAuthority(?int $entityBranchId, User $admin): void
+    {
+        if (! $admin->isAdmin()) {
+            throw new BookingDomainException('Hanya Administrator Armada yang berwenang memproses aksi ini.');
+        }
+
+        if (
+            ! $admin->isSuperAdmin()
+            && $admin->branch_id !== null
+            && $entityBranchId !== null
+            && $admin->branch_id !== $entityBranchId
+        ) {
+            throw new BookingDomainException('Anda tidak berwenang memproses data milik cabang lain.');
+        }
+    }
+
+    /**
+     * Mengirimkan notifikasi saat pengajuan baru berhasil dibuat (ke Kadiv atau Admin Cabang).
+     *
+     * @param  Booking  $booking  Transaksi baru.
+     * @return void
+     */
+    private function dispatchCreationNotifications(Booking $booking): void
+    {
+        if ($booking->status === Booking::STATUS_PENDING_HEAD_APPROVAL) {
+            $heads = User::query()
+                ->where('role', User::ROLE_DIVISION_HEAD)
+                ->where('division_id', $booking->division_id)
+                ->where('is_active', true)
+                ->when($booking->branch_id !== null, function ($query) use ($booking): void {
+                    $query->where(function ($sub) use ($booking): void {
+                        $sub->where('branch_id', $booking->branch_id)->orWhereNull('branch_id');
+                    });
+                })
+                ->get();
+
+            foreach ($heads as $head) {
+                $this->notifySafe(
+                    $head,
+                    new BookingStatusNotification(
+                        $booking,
+                        'awaiting_head',
+                        'Menunggu Persetujuan Kepala Divisi',
+                        "Pengajuan {$booking->booking_code} oleh {$booking->user?->name} ke {$booking->destination} memerlukan persetujuan tahap 1."
+                    )
+                );
+            }
+
+            return;
+        }
+
+        $admins = $this->resolveBranchAdmins($booking->branch_id);
+        foreach ($admins as $admin) {
+            $this->notifySafe(
+                $admin,
+                new BookingStatusNotification(
+                    $booking,
+                    'submitted',
+                    'Pengajuan Peminjaman Baru Masuk',
+                    "Pengajuan baru {$booking->booking_code} oleh {$booking->user?->name} menunggu persetujuan Admin Armada."
+                )
+            );
+        }
+    }
+
+    /**
+     * Mengirimkan notifikasi setelah Kepala Divisi menyetujui tahap 1.
+     *
+     * @param  Booking  $booking  Transaksi yang telah disetujui Kadiv.
+     * @return void
+     */
+    private function dispatchDivisionHeadApprovedNotifications(Booking $booking): void
+    {
+        $this->notifySafe(
+            $booking->user,
+            new BookingStatusNotification(
+                $booking,
+                'head_approved',
+                'Disetujui Kepala Divisi',
+                "Pengajuan {$booking->booking_code} telah disetujui Kepala Divisi dan diteruskan ke Admin Armada."
+            )
+        );
+
+        foreach ($this->resolveBranchAdmins($booking->branch_id) as $admin) {
+            $this->notifySafe(
+                $admin,
+                new BookingStatusNotification(
+                    $booking,
+                    'pending_admin',
+                    'Antrean Persetujuan Tahap Akhir',
+                    "Pengajuan {$booking->booking_code} telah disetujui Kepala Divisi dan menunggu persetujuan Admin Armada."
+                )
+            );
+        }
+    }
+
+    /**
+     * Mengirimkan notifikasi ketika kendaraan selesai dikembalikan.
+     *
+     * @param  Booking  $booking  Transaksi peminjaman yang selesai.
+     * @param  VehicleLog  $log  Catatan pengembalian odometer.
+     * @return void
+     */
+    private function dispatchReturnNotifications(Booking $booking, VehicleLog $log): void
+    {
+        $plate = $booking->vehicle?->plate_number ?? '-';
+
+        $this->notifySafe(
+            $booking->user,
+            new BookingStatusNotification(
+                $booking,
+                'returned',
+                'Kendaraan Telah Dikembalikan',
+                "Pengembalian unit {$plate} ({$booking->booking_code}) tercatat dengan jarak tempuh {$log->distance_km} km."
+            )
+        );
+
+        foreach ($this->resolveBranchAdmins($booking->branch_id) as $admin) {
+            if ($admin->id === $log->recorded_by) {
+                continue;
+            }
+
+            $this->notifySafe(
+                $admin,
+                new BookingStatusNotification(
+                    $booking,
+                    'returned',
+                    'Kendaraan Dikembalikan',
+                    "Unit {$plate} ({$booking->booking_code}) telah dikembalikan (jarak {$log->distance_km} km)."
+                )
+            );
+        }
+    }
+
+    /**
+     * Mengambil daftar administrator aktif yang bertanggung jawab atas suatu cabang.
+     *
+     * @param  int|null  $branchId  ID cabang transaksi.
+     * @return Collection<int, User>
+     */
+    private function resolveBranchAdmins(?int $branchId): Collection
+    {
+        return User::query()
+            ->where('is_active', true)
+            ->where(function ($query) use ($branchId): void {
+                $query->where('role', User::ROLE_SUPER_ADMIN)
+                    ->orWhere(function ($sub) use ($branchId): void {
+                        $sub->where('role', User::ROLE_ADMIN);
+                        if ($branchId !== null) {
+                            $sub->where(function ($b) use ($branchId): void {
+                                $b->where('branch_id', $branchId)->orWhereNull('branch_id');
+                            });
+                        }
+                    });
+            })
             ->get();
+    }
 
-        return $vehicles->map(function (Vehicle $vehicle) use ($monthStart, $monthEnd, $availableHours): array {
-            $totalMinutes = $vehicle->bookings->sum(function (Booking $booking) use ($monthStart, $monthEnd): int {
-                $effectiveStart = $booking->start_time->gt($monthStart) ? $booking->start_time : $monthStart;
-                $effectiveEnd = $booking->end_time->lt($monthEnd) ? $booking->end_time : $monthEnd;
+    /**
+     * Mengirimkan notifikasi secara aman tanpa menggagalkan transaksi utama bila kanal gagal.
+     *
+     * @param  User|null  $recipient  Penerima notifikasi.
+     * @param  BookingStatusNotification  $notification  Objek notifikasi.
+     * @return void
+     */
+    private function notifySafe(?User $recipient, BookingStatusNotification $notification): void
+    {
+        if (! $recipient || ! $recipient->is_active) {
+            return;
+        }
 
-                return (int) $effectiveStart->diffInMinutes($effectiveEnd);
-            });
-
-            $usedHours = round($totalMinutes / 60, 2);
-
-            return [
-                'plate_number' => $vehicle->plate_number,
-                'vehicle_name' => $vehicle->name,
-                'type' => $vehicle->type,
-                'status' => $vehicle->status,
-                'usage_count' => $vehicle->bookings->count(),
-                'used_hours' => $usedHours,
-                'utilization_percent' => $this->calculateUtilizationPercentage($usedHours, $availableHours),
-            ];
-        })->sortByDesc('utilization_percent')->values();
+        try {
+            $recipient->notify($notification);
+        } catch (Throwable) {
+            // Jangan gagalkan transaksi yang telah commit apabila terjadi kendala notifikasi
+        }
     }
 
     /**

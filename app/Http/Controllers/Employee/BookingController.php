@@ -22,23 +22,39 @@ class BookingController extends Controller
     }
 
     /**
-     * Menampilkan halaman cek ketersediaan armada, form pengajuan, dan riwayat pribadi.
+     * Menampilkan halaman cek ketersediaan armada & pengemudi pool (ter-scope cabang),
+     * form pengajuan, serta riwayat pribadi karyawan.
      *
      * @param  Request  $request  Request berisi filter opsional start_time & end_time.
      * @return View
      */
     public function index(Request $request): View
     {
+        $user = $request->user()->loadMissing(['division', 'branch']);
         $availableVehicles = collect();
+        $availableDrivers = collect();
+        $requiresHeadApproval = false;
         $availabilityError = null;
         $startTime = $request->query('start_time');
         $endTime = $request->query('end_time');
 
         if ($startTime && $endTime) {
             try {
+                $parsedStart = Carbon::parse($startTime);
+                $parsedEnd = Carbon::parse($endTime);
                 $availableVehicles = $this->bookingService->getAvailableVehicles(
-                    Carbon::parse($startTime),
-                    Carbon::parse($endTime)
+                    $parsedStart,
+                    $parsedEnd,
+                    $user->branch_id
+                );
+                $availableDrivers = $this->bookingService->getAvailableDrivers(
+                    $parsedStart,
+                    $parsedEnd,
+                    $user->branch_id
+                );
+                $requiresHeadApproval = $this->bookingService->requiresDivisionHeadApproval(
+                    $parsedStart,
+                    $parsedEnd
                 );
             } catch (BookingDomainException $e) {
                 $availabilityError = $e->getMessage();
@@ -46,13 +62,15 @@ class BookingController extends Controller
         }
 
         $myBookings = Booking::query()
-            ->with(['vehicle', 'approver', 'returnLog'])
-            ->where('user_id', $request->user()->id)
+            ->with(['vehicle', 'branch', 'driver.user', 'approver', 'approvals.approver', 'returnLog'])
+            ->where('user_id', $user->id)
             ->orderByDesc('created_at')
             ->get();
 
         return view('employee.bookings.index', [
             'availableVehicles' => $availableVehicles,
+            'availableDrivers' => $availableDrivers,
+            'requiresHeadApproval' => $requiresHeadApproval,
             'availabilityError' => $availabilityError,
             'startTime' => $startTime,
             'endTime' => $endTime,
@@ -71,16 +89,20 @@ class BookingController extends Controller
         try {
             $booking = $this->bookingService->createBooking($request->user(), $request->validated());
 
+            $stageInfo = $booking->status === Booking::STATUS_PENDING_HEAD_APPROVAL
+                ? 'menunggu persetujuan Kepala Divisi (tahap 1)'
+                : 'menunggu persetujuan Admin Armada';
+
             return redirect()
                 ->route('employee.bookings.index')
-                ->with('success', "Pengajuan {$booking->booking_code} berhasil dikirim dan menunggu persetujuan.");
+                ->with('success', "Pengajuan {$booking->booking_code} berhasil dikirim dan {$stageInfo}.");
         } catch (BookingDomainException $e) {
             return back()->withInput()->withErrors(['booking' => $e->getMessage()]);
         }
     }
 
     /**
-     * Membatalkan pengajuan milik karyawan yang masih berstatus pending.
+     * Membatalkan pengajuan milik karyawan yang masih menunggu persetujuan.
      *
      * @param  Request  $request  Objek HTTP request.
      * @param  Booking  $booking  Transaksi target.

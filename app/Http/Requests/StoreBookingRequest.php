@@ -17,7 +17,8 @@ class StoreBookingRequest extends FormRequest
     }
 
     /**
-     * Aturan validasi server-side pengajuan peminjaman kendaraan.
+     * Aturan validasi server-side pengajuan peminjaman kendaraan
+     * (mendukung mode self-drive maupun penugasan pengemudi pool).
      *
      * @return array<string, mixed>
      */
@@ -25,7 +26,8 @@ class StoreBookingRequest extends FormRequest
     {
         return [
             'vehicle_id' => ['required', 'integer', 'exists:vehicles,id'],
-            'driver_name' => ['required', 'string', 'max:120'],
+            'driver_id' => ['nullable', 'integer', 'exists:drivers,id'],
+            'driver_name' => ['required_without:driver_id', 'nullable', 'string', 'max:120'],
             'purpose' => ['required', 'string', 'max:255'],
             'destination' => ['required', 'string', 'max:255'],
             'start_time' => ['required', 'date'],

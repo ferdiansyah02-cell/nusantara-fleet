@@ -7,7 +7,7 @@ use Illuminate\Foundation\Http\FormRequest;
 class StoreVehicleReturnRequest extends FormRequest
 {
     /**
-     * Mengizinkan hanya administrator.
+     * Mengizinkan hanya administrator cabang atau super admin.
      *
      * @return bool
      */
@@ -17,7 +17,7 @@ class StoreVehicleReturnRequest extends FormRequest
     }
 
     /**
-     * Aturan validasi pencatatan pengembalian kendaraan.
+     * Aturan validasi pencatatan pengembalian kendaraan beserta biaya perjalanan.
      *
      * @return array<string, mixed>
      */
@@ -27,6 +27,9 @@ class StoreVehicleReturnRequest extends FormRequest
             'end_odometer' => ['required', 'integer', 'min:0'],
             'fuel_level' => ['required', 'in:empty,quarter,half,three_quarters,full'],
             'condition_status' => ['required', 'in:good,minor_damage,major_damage'],
+            'fuel_cost' => ['nullable', 'numeric', 'min:0'],
+            'toll_cost' => ['nullable', 'numeric', 'min:0'],
+            'other_cost' => ['nullable', 'numeric', 'min:0'],
             'notes' => ['nullable', 'string', 'max:1000'],
         ];
     }
