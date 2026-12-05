@@ -40,4 +40,16 @@ class StoreVehicleRequest extends FormRequest
             'insurance_expiry' => ['nullable', 'date'],
         ];
     }
+
+    /**
+     * Mengarahkan kembali ke tab Master Armada (#vehicles) apabila validasi gagal.
+     *
+     * @return string
+     */
+    protected function getRedirectUrl(): string
+    {
+        $base = strtok(parent::getRedirectUrl(), '#') ?: parent::getRedirectUrl();
+
+        return $base.'#vehicles';
+    }
 }

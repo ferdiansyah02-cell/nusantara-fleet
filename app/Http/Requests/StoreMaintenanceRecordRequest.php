@@ -31,4 +31,23 @@ class StoreMaintenanceRecordRequest extends FormRequest
             'restore_available' => ['nullable', 'boolean'],
         ];
     }
+
+    /**
+     * Mempertahankan fragment tab aktif apabila validasi catatan servis gagal.
+     *
+     * @return string
+     */
+    protected function getRedirectUrl(): string
+    {
+        $url = parent::getRedirectUrl();
+        $tab = $this->input('_tab');
+
+        if (in_array($tab, ['bookings', 'reports', 'vehicles'], true)) {
+            $base = strtok($url, '#') ?: $url;
+
+            return $base.'#'.$tab;
+        }
+
+        return $url;
+    }
 }

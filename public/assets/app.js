@@ -67,8 +67,24 @@
     doc.addEventListener('submit', function (e) {
         var form = e.target;
         if (e.defaultPrevented || !(form instanceof HTMLFormElement)) return;
+        if (form.target === '_blank' || form.method.toLowerCase() === 'dialog') return;
         if (form.dataset.submitting === '1') { e.preventDefault(); return; }
         form.dataset.submitting = '1';
+
+        if (form.method.toLowerCase() === 'get') {
+            var tabInput = form.querySelector('input[name="tab"]');
+            if (tabInput) {
+                var activeTab = doc.querySelector('[data-tab-group] [data-tab].is-active');
+                var firstTab = doc.querySelector('[data-tab-group] [data-tab]');
+                if (activeTab && firstTab && activeTab !== firstTab && activeTab.dataset.tab) {
+                    tabInput.disabled = false;
+                    tabInput.value = activeTab.dataset.tab;
+                } else {
+                    tabInput.value = '';
+                    tabInput.disabled = true;
+                }
+            }
+        }
 
         var btn = e.submitter || form.querySelector('button[type="submit"], button:not([type])');
         if (btn && btn.dataset.noLoading === undefined) {
@@ -78,9 +94,9 @@
         }
         // Tidak menonaktifkan tombol secara langsung agar name/value submitter tetap terkirim
         setTimeout(function () {
-            form.querySelectorAll('button[type="submit"]').forEach(function (b) { b.disabled = true; });
+            form.querySelectorAll('button[type="submit"], button:not([type])').forEach(function (b) { b.disabled = true; });
         }, 0);
-        if (form.method.toLowerCase() !== 'dialog' && form.target !== '_blank') startProgress();
+        startProgress();
     }, false);
 
     // Pulihkan status saat pengguna kembali via tombol Back (bfcache)
@@ -88,6 +104,8 @@
         stopProgress();
         doc.querySelectorAll('form[data-submitting="1"]').forEach(function (f) {
             delete f.dataset.submitting;
+            var tabInput = f.querySelector('input[name="tab"]');
+            if (tabInput) tabInput.disabled = false;
             f.querySelectorAll('button').forEach(function (b) {
                 b.disabled = false;
                 b.classList.remove('is-loading');
@@ -139,6 +157,7 @@
     /* 4. Modal                                                       */
     /* ------------------------------------------------------------ */
     var lastFocus = null;
+    var modalMouseDownTarget = null;
 
     function openModal(id) {
         var m = doc.getElementById(id);
@@ -160,36 +179,50 @@
         if (lastFocus && lastFocus.focus) lastFocus.focus();
     }
 
+    doc.addEventListener('mousedown', function (e) {
+        modalMouseDownTarget = e.target;
+    });
+
     doc.addEventListener('click', function (e) {
-        var opener = e.target.closest('[data-modal-open]');
+        var opener = e.target.closest && e.target.closest('[data-modal-open]');
         if (opener) { e.preventDefault(); openModal(opener.dataset.modalOpen); return; }
-        var closer = e.target.closest('[data-modal-close]');
+        var closer = e.target.closest && e.target.closest('[data-modal-close]');
         if (closer) { e.preventDefault(); closeModal(closer.closest('.modal')); return; }
-        if (e.target.classList && e.target.classList.contains('modal')) closeModal(e.target);
+        if (e.target.classList && e.target.classList.contains('modal') && modalMouseDownTarget === e.target) {
+            closeModal(e.target);
+        }
     });
 
     /* ------------------------------------------------------------ */
     /* 5. Dropdown                                                    */
     /* ------------------------------------------------------------ */
+    function closeDropdown(d) {
+        d.classList.remove('is-open');
+        var t = d.querySelector('[data-dropdown-toggle]');
+        if (t) t.setAttribute('aria-expanded', 'false');
+    }
+
     doc.addEventListener('click', function (e) {
-        var toggle = e.target.closest('[data-dropdown-toggle]');
+        var toggle = e.target.closest && e.target.closest('[data-dropdown-toggle]');
         var openOnes = doc.querySelectorAll('.dropdown.is-open');
         if (toggle) {
             var dd = toggle.closest('.dropdown');
             var wasOpen = dd.classList.contains('is-open');
-            openOnes.forEach(function (d) { d.classList.remove('is-open'); });
-            if (!wasOpen) dd.classList.add('is-open');
-            toggle.setAttribute('aria-expanded', String(!wasOpen));
+            openOnes.forEach(closeDropdown);
+            if (!wasOpen) {
+                dd.classList.add('is-open');
+                toggle.setAttribute('aria-expanded', 'true');
+            }
             return;
         }
-        openOnes.forEach(function (d) { if (!d.contains(e.target)) d.classList.remove('is-open'); });
+        openOnes.forEach(function (d) { if (!d.contains(e.target)) closeDropdown(d); });
     });
 
     doc.addEventListener('keydown', function (e) {
         if (e.key !== 'Escape') return;
         var m = doc.querySelector('.modal.is-open');
         if (m) { closeModal(m); return; }
-        doc.querySelectorAll('.dropdown.is-open').forEach(function (d) { d.classList.remove('is-open'); });
+        doc.querySelectorAll('.dropdown.is-open').forEach(closeDropdown);
     });
 
     /* ------------------------------------------------------------ */
@@ -214,7 +247,7 @@
     }
 
     doc.addEventListener('click', function (e) {
-        var t = e.target.closest('[data-tab]');
+        var t = e.target.closest && e.target.closest('[data-tab]');
         if (!t) return;
         var group = t.closest('[data-tab-group]');
         if (!group) return;
@@ -224,8 +257,22 @@
 
     function restoreTabsFromHash() {
         var hash = location.hash.replace('#', '');
-        if (!hash) return;
-        doc.querySelectorAll('[data-tab-group]').forEach(function (g) { activateTab(g.dataset.tabGroup, hash, false); });
+        if (hash) {
+            doc.querySelectorAll('[data-tab-group]').forEach(function (g) { activateTab(g.dataset.tabGroup, hash, false); });
+            return;
+        }
+        var params = new URLSearchParams(location.search);
+        var tabParam = params.get('tab');
+        if (!tabParam) return;
+        var activated = false;
+        doc.querySelectorAll('[data-tab-group]').forEach(function (g) {
+            if (activateTab(g.dataset.tabGroup, tabParam, false)) activated = true;
+        });
+        if (activated) {
+            params.delete('tab');
+            var qs = params.toString();
+            history.replaceState(null, '', location.pathname + (qs ? '?' + qs : '') + '#' + tabParam);
+        }
     }
 
     /* ------------------------------------------------------------ */
@@ -234,19 +281,24 @@
     function applyTableFilters(tableId) {
         var table = doc.getElementById(tableId);
         if (!table) return;
+        var rows = table.querySelectorAll('tbody tr[data-status], tbody tr[data-row]');
+        var empty = table.querySelector('[data-filter-empty]');
+        if (rows.length === 0) {
+            if (empty) empty.hidden = true;
+            return;
+        }
         var seg = doc.querySelector('[data-filter-table="' + tableId + '"] button.is-active');
         var allowed = seg && seg.dataset.filter !== 'all' ? seg.dataset.filter.split(',') : null;
         var search = doc.querySelector('[data-search-table="' + tableId + '"]');
         var q = search ? search.value.trim().toLowerCase() : '';
         var visible = 0;
-        table.querySelectorAll('tbody tr[data-status], tbody tr[data-row]').forEach(function (row) {
+        rows.forEach(function (row) {
             var okStatus = !allowed || allowed.indexOf(row.dataset.status) !== -1;
             var okSearch = !q || row.textContent.toLowerCase().indexOf(q) !== -1;
             var show = okStatus && okSearch;
             row.hidden = !show;
             if (show) visible++;
         });
-        var empty = table.querySelector('[data-filter-empty]');
         if (empty) empty.hidden = visible !== 0;
     }
 
