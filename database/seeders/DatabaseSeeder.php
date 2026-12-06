@@ -33,10 +33,10 @@ class DatabaseSeeder extends Seeder
         $smg = Branch::query()->where('code', 'SMG')->firstOrFail();
         $mdn = Branch::query()->where('code', 'MDN')->firstOrFail();
 
-        $ops = Division::create(['code' => 'OPS', 'name' => 'Operasional & Logistik']);
-        $sls = Division::create(['code' => 'SLS', 'name' => 'Penjualan & Kemitraan']);
-        $fin = Division::create(['code' => 'FIN', 'name' => 'Keuangan & Umum']);
-        $itd = Division::create(['code' => 'ITD', 'name' => 'Teknologi Informasi']);
+        $ops = Division::query()->firstOrCreate(['code' => 'OPS'], ['name' => 'Operasional & Logistik']);
+        $sls = Division::query()->firstOrCreate(['code' => 'SLS'], ['name' => 'Penjualan & Kemitraan']);
+        $fin = Division::query()->firstOrCreate(['code' => 'FIN'], ['name' => 'Keuangan & Umum']);
+        $itd = Division::query()->firstOrCreate(['code' => 'ITD'], ['name' => 'Teknologi Informasi']);
 
         User::create([
             'branch_id' => $jkt->id,

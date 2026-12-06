@@ -24,7 +24,7 @@ class DriverCheckInRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'end_odometer' => ['required', 'integer', 'min:0'],
+            'end_odometer' => ['required', 'integer', 'min:0', 'max:4294967295'],
             'fuel_level' => ['required', 'in:empty,quarter,half,three_quarters,full'],
             'condition_status' => ['required', 'in:good,minor_damage,major_damage'],
             'fuel_cost' => ['nullable', 'numeric', 'min:0'],
