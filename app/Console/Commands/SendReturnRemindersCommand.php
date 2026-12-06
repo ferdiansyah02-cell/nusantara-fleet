@@ -6,6 +6,7 @@ use App\Models\Booking;
 use App\Notifications\BookingReturnReminderNotification;
 use Carbon\Carbon;
 use Illuminate\Console\Command;
+use Throwable;
 
 class SendReturnRemindersCommand extends Command
 {
@@ -48,12 +49,20 @@ class SendReturnRemindersCommand extends Command
             $notification = new BookingReturnReminderNotification($booking);
 
             if ($booking->user && $booking->user->is_active) {
-                $booking->user->notify($notification);
+                try {
+                    $booking->user->notify($notification);
+                } catch (Throwable) {
+                    // Jangan gagalkan pengiriman pengingat transaksi lainnya
+                }
             }
 
             $driverUser = $booking->driver?->user;
             if ($driverUser && $driverUser->is_active && $driverUser->id !== $booking->user_id) {
-                $driverUser->notify($notification);
+                try {
+                    $driverUser->notify($notification);
+                } catch (Throwable) {
+                    // Jangan gagalkan pengiriman pengingat transaksi lainnya
+                }
             }
 
             $booking->update(['return_reminder_sent_at' => $now]);

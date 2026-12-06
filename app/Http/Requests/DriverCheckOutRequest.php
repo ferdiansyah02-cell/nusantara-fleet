@@ -24,7 +24,7 @@ class DriverCheckOutRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'start_odometer' => ['required', 'integer', 'min:0'],
+            'start_odometer' => ['required', 'integer', 'min:0', 'max:4294967295'],
             'notes' => ['nullable', 'string', 'max:500'],
         ];
     }
