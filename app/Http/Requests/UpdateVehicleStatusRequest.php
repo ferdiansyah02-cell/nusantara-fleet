@@ -27,4 +27,16 @@ class UpdateVehicleStatusRequest extends FormRequest
             'status' => ['required', 'in:available,maintenance,inactive'],
         ];
     }
+
+    /**
+     * Mengarahkan kembali ke tab Master Armada (#vehicles) apabila validasi gagal.
+     *
+     * @return string
+     */
+    protected function getRedirectUrl(): string
+    {
+        $base = strtok(parent::getRedirectUrl(), '#') ?: parent::getRedirectUrl();
+
+        return $base.'#vehicles';
+    }
 }

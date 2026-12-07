@@ -28,9 +28,16 @@ if (str_starts_with($requestPath, '/assets/')) {
         header('CDN-Cache-Control: public, max-age=31536000, immutable');
         header('Vercel-CDN-Cache-Control: public, max-age=31536000, immutable');
         header('Content-Length: ' . (string) filesize($targetFile));
-        readfile($targetFile);
+        if (strtoupper($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'HEAD') {
+            readfile($targetFile);
+        }
         exit;
     }
+
+    http_response_code(404);
+    header('Content-Type: text/plain; charset=utf-8');
+    echo 'Asset not found';
+    exit;
 }
 
 // Pastikan folder kompilasi Blade tersedia di /tmp (filesystem Vercel bersifat read-only)

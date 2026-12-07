@@ -21,13 +21,19 @@ class SchemaAutoUpgradeService
      * otomatis ditingkatkan ke skema multi-cabang v2 tanpa kehilangan data lama,
      * serta melengkapi akun demo RBAC baru apabila belum ada.
      *
-     * @return void
+     * @return bool  True apabila seluruh tabel inti tersedia dan verifikasi/upgrade berhasil, false jika belum dibuat.
      */
-    public function ensureUpgraded(): void
+    public function ensureUpgraded(): bool
     {
-        // Hanya jalankan peningkatan apabila tabel inti v1 sudah ada
-        if (! Schema::hasTable('divisions') || ! Schema::hasTable('users')) {
-            return;
+        // Hanya jalankan peningkatan apabila seluruh tabel inti v1 sudah ada
+        if (
+            ! Schema::hasTable('divisions')
+            || ! Schema::hasTable('users')
+            || ! Schema::hasTable('vehicles')
+            || ! Schema::hasTable('bookings')
+            || ! Schema::hasTable('vehicle_logs')
+        ) {
+            return false;
         }
 
         $isAlreadyCurrent = Schema::hasTable('branches')
@@ -46,6 +52,8 @@ class SchemaAutoUpgradeService
         }
 
         $this->ensureDemoRecordsExist();
+
+        return true;
     }
 
     /**
