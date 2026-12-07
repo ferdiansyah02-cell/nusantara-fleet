@@ -36,4 +36,16 @@ class StoreDriverRequest extends FormRequest
             'license_expiry' => ['required', 'date'],
         ];
     }
+
+    /**
+     * Mengarahkan kembali ke tab Master Armada & Pengemudi (#vehicles) apabila validasi gagal.
+     *
+     * @return string
+     */
+    protected function getRedirectUrl(): string
+    {
+        $base = strtok(parent::getRedirectUrl(), '#') ?: parent::getRedirectUrl();
+
+        return $base.'#vehicles';
+    }
 }
