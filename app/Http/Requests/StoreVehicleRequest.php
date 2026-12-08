@@ -32,12 +32,24 @@ class StoreVehicleRequest extends FormRequest
             'brand' => ['required', 'string', 'max:50'],
             'year' => ['required', 'integer', 'min:2010', 'max:2035'],
             'capacity' => ['required', 'integer', 'min:1', 'max:30'],
-            'current_odometer' => ['required', 'integer', 'min:0'],
-            'last_service_odometer' => ['nullable', 'integer', 'min:0'],
+            'current_odometer' => ['required', 'integer', 'min:0', 'max:4294967295'],
+            'last_service_odometer' => ['nullable', 'integer', 'min:0', 'max:4294967295'],
             'service_interval_km' => ['nullable', 'integer', 'min:1000', 'max:100000'],
             'stnk_expiry' => ['nullable', 'date'],
             'kir_expiry' => ['nullable', 'date'],
             'insurance_expiry' => ['nullable', 'date'],
         ];
+    }
+
+    /**
+     * Mengarahkan kembali ke tab Master Armada (#vehicles) apabila validasi gagal.
+     *
+     * @return string
+     */
+    protected function getRedirectUrl(): string
+    {
+        $base = strtok(parent::getRedirectUrl(), '#') ?: parent::getRedirectUrl();
+
+        return $base.'#vehicles';
     }
 }
