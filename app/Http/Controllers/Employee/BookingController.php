@@ -35,29 +35,60 @@ class BookingController extends Controller
         $availableDrivers = collect();
         $requiresHeadApproval = false;
         $availabilityError = null;
-        $startTime = $request->query('start_time');
-        $endTime = $request->query('end_time');
+        $rawStart = $request->query('start_time');
+        $rawEnd = $request->query('end_time');
+        $startTime = is_scalar($rawStart) ? trim((string) $rawStart) : null;
+        $endTime = is_scalar($rawEnd) ? trim((string) $rawEnd) : null;
+        $startTimeInput = null;
+        $endTimeInput = null;
+        $parsedStart = null;
+        $parsedEnd = null;
 
-        if ($startTime && $endTime) {
+        if ($startTime !== null && $startTime !== '') {
             try {
                 $parsedStart = Carbon::parse($startTime);
+                $startTimeInput = $parsedStart->format('Y-m-d\TH:i');
+            } catch (\Throwable) {
+                $parsedStart = null;
+            }
+        }
+
+        if ($endTime !== null && $endTime !== '') {
+            try {
                 $parsedEnd = Carbon::parse($endTime);
-                $availableVehicles = $this->bookingService->getAvailableVehicles(
-                    $parsedStart,
-                    $parsedEnd,
-                    $user->branch_id
-                );
-                $availableDrivers = $this->bookingService->getAvailableDrivers(
-                    $parsedStart,
-                    $parsedEnd,
-                    $user->branch_id
-                );
-                $requiresHeadApproval = $this->bookingService->requiresDivisionHeadApproval(
-                    $parsedStart,
-                    $parsedEnd
-                );
-            } catch (BookingDomainException $e) {
-                $availabilityError = $e->getMessage();
+                $endTimeInput = $parsedEnd->format('Y-m-d\TH:i');
+            } catch (\Throwable) {
+                $parsedEnd = null;
+            }
+        }
+
+        $hasNonScalarQuery = ($rawStart !== null && ! is_scalar($rawStart))
+            || ($rawEnd !== null && ! is_scalar($rawEnd));
+
+        if ($hasNonScalarQuery) {
+            $availabilityError = 'Format tanggal dan jam pencarian tidak valid.';
+        } elseif ($startTime !== null && $startTime !== '' && $endTime !== null && $endTime !== '') {
+            if (! $parsedStart || ! $parsedEnd) {
+                $availabilityError = 'Format tanggal dan jam pencarian tidak valid.';
+            } else {
+                try {
+                    $availableVehicles = $this->bookingService->getAvailableVehicles(
+                        $parsedStart,
+                        $parsedEnd,
+                        $user->branch_id
+                    );
+                    $availableDrivers = $this->bookingService->getAvailableDrivers(
+                        $parsedStart,
+                        $parsedEnd,
+                        $user->branch_id
+                    );
+                    $requiresHeadApproval = $this->bookingService->requiresDivisionHeadApproval(
+                        $parsedStart,
+                        $parsedEnd
+                    );
+                } catch (BookingDomainException $e) {
+                    $availabilityError = $e->getMessage();
+                }
             }
         }
 
@@ -98,6 +129,8 @@ class BookingController extends Controller
             'availabilityError' => $availabilityError,
             'startTime' => $startTime,
             'endTime' => $endTime,
+            'startTimeInput' => $startTimeInput,
+            'endTimeInput' => $endTimeInput,
             'myBookings' => $myBookings,
             'bookingStats' => $bookingStats,
         ]);

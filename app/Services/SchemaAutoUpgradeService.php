@@ -21,13 +21,19 @@ class SchemaAutoUpgradeService
      * otomatis ditingkatkan ke skema multi-cabang v2 tanpa kehilangan data lama,
      * serta melengkapi akun demo RBAC baru apabila belum ada.
      *
-     * @return void
+     * @return bool  True apabila seluruh tabel inti tersedia dan upgrade/verifikasi selesai, false jika tabel inti belum ada.
      */
-    public function ensureUpgraded(): void
+    public function ensureUpgraded(): bool
     {
-        // Hanya jalankan peningkatan apabila tabel inti v1 sudah ada
-        if (! Schema::hasTable('divisions') || ! Schema::hasTable('users')) {
-            return;
+        // Hanya jalankan peningkatan apabila seluruh tabel inti v1 sudah ada
+        if (
+            ! Schema::hasTable('divisions')
+            || ! Schema::hasTable('users')
+            || ! Schema::hasTable('vehicles')
+            || ! Schema::hasTable('bookings')
+            || ! Schema::hasTable('vehicle_logs')
+        ) {
+            return false;
         }
 
         $isAlreadyCurrent = Schema::hasTable('branches')
@@ -36,7 +42,9 @@ class SchemaAutoUpgradeService
             && Schema::hasTable('maintenance_records')
             && Schema::hasTable('notifications')
             && Schema::hasColumn('users', 'branch_id')
+            && Schema::hasColumn('vehicles', 'branch_id')
             && Schema::hasColumn('vehicles', 'last_service_odometer')
+            && Schema::hasColumn('bookings', 'branch_id')
             && Schema::hasColumn('bookings', 'driver_id')
             && Schema::hasColumn('bookings', 'return_reminder_sent_at')
             && Schema::hasColumn('vehicle_logs', 'fuel_cost');
@@ -46,6 +54,8 @@ class SchemaAutoUpgradeService
         }
 
         $this->ensureDemoRecordsExist();
+
+        return true;
     }
 
     /**

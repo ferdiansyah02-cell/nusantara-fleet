@@ -31,11 +31,21 @@ class ReportController extends Controller
     public function exportCsv(Request $request): StreamedResponse
     {
         $user = $request->user();
-        $selectedMonth = $request->query('month', Carbon::now()->format('Y-m'));
-        $monthStart = Carbon::createFromFormat('Y-m-d', $selectedMonth.'-01')->startOfMonth();
+        $rawMonth = $request->query('month');
+        $selectedMonth = Carbon::now()->format('Y-m');
+        if (is_string($rawMonth) && preg_match('/^\d{4}-(0[1-9]|1[0-2])$/', $rawMonth) === 1) {
+            $parsedMonth = Carbon::createFromFormat('!Y-m-d', $rawMonth.'-01');
+            if ($parsedMonth !== false && $parsedMonth->format('Y-m') === $rawMonth) {
+                $selectedMonth = $rawMonth;
+            }
+        }
+        $monthStart = Carbon::createFromFormat('!Y-m-d', $selectedMonth.'-01')->startOfMonth();
         $monthEnd = $monthStart->copy()->addMonth();
 
-        $requestedBranchId = $request->filled('branch_id') ? (int) $request->query('branch_id') : null;
+        $rawBranchId = $request->query('branch_id');
+        $requestedBranchId = is_scalar($rawBranchId) && ctype_digit((string) $rawBranchId) && (int) $rawBranchId > 0
+            ? (int) $rawBranchId
+            : null;
         $effectiveBranchId = $user->effectiveBranchId($requestedBranchId);
 
         $divisionReport = $this->bookingService->getDivisionUsageReport($monthStart, $monthEnd, $effectiveBranchId);
@@ -46,7 +56,12 @@ class ReportController extends Controller
             $effectiveBranchId
         );
         $branchComparison = ($user->isSuperAdmin() && $effectiveBranchId === null)
-            ? $this->bookingService->getBranchComparisonReport($monthStart, $monthEnd)
+            ? $this->bookingService->getBranchComparisonReport(
+                $monthStart,
+                $monthEnd,
+                BookingService::MONTHLY_STANDARD_HOURS,
+                $utilizationReport
+            )
             : collect();
 
         return response()->streamDownload(function () use ($divisionReport, $utilizationReport, $branchComparison): void {

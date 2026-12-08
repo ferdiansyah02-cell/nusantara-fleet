@@ -17,7 +17,7 @@
             <i data-lucide="shield-check" class="ic ic-xs text-amber"></i>
             <span>Persetujuan Tahap 1</span>
             <span>&bull;</span>
-            <span>{{ $user->division->name ?? 'Divisi' }}</span>
+            <span>{{ $user->division?->name ?? 'Divisi' }}</span>
             @if($user->branch)
                 <span>&bull;</span>
                 <span>{{ $user->branch->name }}</span>
@@ -100,12 +100,12 @@
                         <span class="mono strong">{{ $booking->booking_code }}</span>
                     </td>
                     <td data-label="Pemohon">
-                        <span class="cell-main xs">{{ $booking->user->name }}</span>
-                        <span class="cell-sub">{{ $booking->user->employee_code }}</span>
+                        <span class="cell-main xs">{{ $booking->user?->name ?? '-' }}</span>
+                        <span class="cell-sub">{{ $booking->user?->employee_code ?? '-' }}</span>
                     </td>
                     <td data-label="Kendaraan">
-                        <span class="plate">{{ $booking->vehicle->plate_number }}</span>
-                        <span class="cell-sub">{{ $booking->vehicle->name }}</span>
+                        <span class="plate">{{ $booking->vehicle?->plate_number ?? '-' }}</span>
+                        <span class="cell-sub">{{ $booking->vehicle?->name ?? '-' }}</span>
                         <span class="cell-sub text-blue">Pengemudi: {{ $booking->driver_name }}</span>
                     </td>
                     <td data-label="Jadwal">
@@ -124,7 +124,7 @@
                             <form method="POST" action="{{ route('division-head.approvals.approve', $booking) }}" class="inline-actions">
                                 @csrf
                                 @method('PATCH')
-                                <input type="text" name="notes" placeholder="Catatan opsional..."
+                                <input type="text" name="notes" placeholder="Catatan opsional..." maxlength="500"
                                        class="input input-sm hide-mobile" style="width:150px">
                                 <button type="submit" class="btn btn-success btn-sm">
                                     <i data-lucide="check" class="ic ic-xs"></i>
@@ -132,7 +132,10 @@
                                 </button>
                             </form>
                             <button type="button"
-                                    onclick="openHeadRejectModal('{{ route('division-head.approvals.reject', $booking) }}', '{{ $booking->booking_code }}', '{{ addslashes($booking->destination) }}')"
+                                    data-action="{{ route('division-head.approvals.reject', $booking) }}"
+                                    data-code="{{ $booking->booking_code }}"
+                                    data-destination="{{ $booking->destination }}"
+                                    onclick="openHeadRejectModal(this)"
                                     class="btn btn-danger-soft btn-sm">
                                 <i data-lucide="x" class="ic ic-xs"></i>
                                 Tolak
@@ -217,7 +220,7 @@
             <div class="modal__body">
                 <div class="field">
                     <label for="headRejectReason" class="label">Alasan Penolakan (Wajib)</label>
-                    <textarea id="headRejectReason" name="rejection_reason" rows="3" required
+                    <textarea id="headRejectReason" name="rejection_reason" rows="3" required maxlength="500"
                               placeholder="Tuliskan alasan penolakan Kepala Divisi..."
                               class="textarea"></textarea>
                 </div>
@@ -233,9 +236,11 @@
 
 @push('scripts')
 <script>
-    function openHeadRejectModal(actionUrl, code, destination) {
-        document.getElementById('headRejectForm').action = actionUrl;
-        document.getElementById('headRejectInfo').textContent = code + ' — Tujuan: ' + destination;
+    function openHeadRejectModal(btn) {
+        var form = document.getElementById('headRejectForm');
+        form.reset();
+        form.action = btn.dataset.action || '';
+        document.getElementById('headRejectInfo').textContent = (btn.dataset.code || '') + ' — Tujuan: ' + (btn.dataset.destination || '');
         window.NF.openModal('headRejectModal');
     }
 </script>
