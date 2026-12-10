@@ -21,13 +21,19 @@ class SchemaAutoUpgradeService
      * otomatis ditingkatkan ke skema multi-cabang v2 tanpa kehilangan data lama,
      * serta melengkapi akun demo RBAC baru apabila belum ada.
      *
-     * @return void
+     * @return bool  True apabila skema sudah siap/ditingkatkan, false bila tabel inti v1 belum tersedia.
      */
-    public function ensureUpgraded(): void
+    public function ensureUpgraded(): bool
     {
-        // Hanya jalankan peningkatan apabila tabel inti v1 sudah ada
-        if (! Schema::hasTable('divisions') || ! Schema::hasTable('users')) {
-            return;
+        // Hanya jalankan peningkatan apabila seluruh tabel inti v1 sudah ada
+        $hasCoreTables = Schema::hasTable('divisions')
+            && Schema::hasTable('users')
+            && Schema::hasTable('vehicles')
+            && Schema::hasTable('bookings')
+            && Schema::hasTable('vehicle_logs');
+
+        if (! $hasCoreTables) {
+            return false;
         }
 
         $isAlreadyCurrent = Schema::hasTable('branches')
@@ -36,7 +42,9 @@ class SchemaAutoUpgradeService
             && Schema::hasTable('maintenance_records')
             && Schema::hasTable('notifications')
             && Schema::hasColumn('users', 'branch_id')
+            && Schema::hasColumn('vehicles', 'branch_id')
             && Schema::hasColumn('vehicles', 'last_service_odometer')
+            && Schema::hasColumn('bookings', 'branch_id')
             && Schema::hasColumn('bookings', 'driver_id')
             && Schema::hasColumn('bookings', 'return_reminder_sent_at')
             && Schema::hasColumn('vehicle_logs', 'fuel_cost');
@@ -46,6 +54,8 @@ class SchemaAutoUpgradeService
         }
 
         $this->ensureDemoRecordsExist();
+
+        return true;
     }
 
     /**
@@ -309,15 +319,18 @@ class SchemaAutoUpgradeService
             ]
         );
 
-        Driver::query()->firstOrCreate(
-            ['user_id' => $driverUser->id],
-            [
+        if (
+            ! Driver::query()->where('user_id', $driverUser->id)->exists()
+            && ! Driver::query()->where('license_number', '3171-B1-202901')->exists()
+        ) {
+            Driver::query()->create([
+                'user_id' => $driverUser->id,
                 'branch_id' => $jkt->id,
                 'license_number' => '3171-B1-202901',
                 'license_type' => Driver::LICENSE_SIM_B1,
                 'license_expiry' => Carbon::now()->addYears(2)->toDateString(),
                 'status' => Driver::STATUS_AVAILABLE,
-            ]
-        );
+            ]);
+        }
     }
 }

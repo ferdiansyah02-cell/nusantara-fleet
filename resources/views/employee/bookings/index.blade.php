@@ -126,9 +126,25 @@
                     <p class="empty__text">Silakan pilih jadwal lain di luar jam bentrok.</p>
                 </div>
             @else
+                @php
+                    $availableVehicleIds = $availableVehicles->pluck('id')->all();
+                    $oldVehicleId = old('vehicle_id') !== null ? (int) old('vehicle_id') : null;
+                    $selectedVehicleId = ($oldVehicleId !== null && in_array($oldVehicleId, $availableVehicleIds, true))
+                        ? $oldVehicleId
+                        : ($availableVehicleIds[0] ?? null);
+
+                    $availableDriverIds = $availableDrivers->pluck('id')->all();
+                    $oldDriverId = old('driver_id') !== null && old('driver_id') !== '' ? (int) old('driver_id') : null;
+                    $selectedDriverId = ($oldDriverId !== null && in_array($oldDriverId, $availableDriverIds, true))
+                        ? $oldDriverId
+                        : null;
+                    $driverNameValue = ($oldDriverId !== null && $selectedDriverId === null)
+                        ? $user->name
+                        : old('driver_name', $user->name);
+                @endphp
                 <div class="grid-cards" id="vehicleCardGrid">
-                    @foreach($availableVehicles as $index => $vehicle)
-                    @php $isSelected = old('vehicle_id') ? (int) old('vehicle_id') === $vehicle->id : $index === 0; @endphp
+                    @foreach($availableVehicles as $vehicle)
+                    @php $isSelected = $selectedVehicleId === $vehicle->id; @endphp
                     <button type="button"
                             data-vehicle-id="{{ $vehicle->id }}"
                             onclick="selectVehicleCard({{ $vehicle->id }})"
@@ -168,7 +184,7 @@
                                 <label for="vehicleSelect" class="label">Kendaraan Terpilih</label>
                                 <select id="vehicleSelect" name="vehicle_id" required onchange="selectVehicleCard(this.value)" class="select">
                                     @foreach($availableVehicles as $vehicle)
-                                        <option value="{{ $vehicle->id }}" @selected(old('vehicle_id') == $vehicle->id)>
+                                        <option value="{{ $vehicle->id }}" @selected($selectedVehicleId === $vehicle->id)>
                                             {{ $vehicle->plate_number }} — {{ $vehicle->name }} ({{ $vehicle->type === 'mobil_dinas' ? 'Mobil Dinas' : 'Van Logistik' }})
                                         </option>
                                     @endforeach
@@ -180,8 +196,8 @@
                                 <select id="driverPoolSelect" name="driver_id" onchange="onDriverPoolChange(this)" class="select">
                                     <option value="">-- Kemudikan Sendiri (Self-Drive) --</option>
                                     @foreach($availableDrivers as $drv)
-                                        <option value="{{ $drv->id }}" data-driver-name="{{ $drv->user?->name }}" @selected(old('driver_id') == $drv->id)>
-                                            {{ $drv->user?->name }} — {{ $drv->license_type }} (s.d. {{ $drv->license_expiry->format('d M Y') }})
+                                        <option value="{{ $drv->id }}" data-driver-name="{{ $drv->user?->name }}" @selected($selectedDriverId === $drv->id)>
+                                            {{ $drv->user?->name }} — {{ $drv->license_type }} (s.d. {{ $drv->license_expiry?->format('d M Y') ?? '-' }})
                                         </option>
                                     @endforeach
                                 </select>
@@ -189,7 +205,10 @@
 
                             <div class="field">
                                 <label for="driverNameInput" class="label">Nama Pengemudi</label>
-                                <input id="driverNameInput" type="text" name="driver_name" value="{{ old('driver_name', $user->name) }}" required class="input">
+                                <input id="driverNameInput" type="text" name="driver_name" value="{{ $driverNameValue }}"
+                                       data-default-name="{{ $user->name }}"
+                                       @readonly($selectedDriverId !== null)
+                                       required class="input">
                             </div>
 
                             <div class="field">
@@ -284,8 +303,8 @@
                         <span class="mono strong">{{ $booking->booking_code }}</span>
                     </td>
                     <td data-label="Kendaraan">
-                        <span class="plate">{{ $booking->vehicle->plate_number }}</span>
-                        <span class="cell-sub">{{ $booking->vehicle->name }}</span>
+                        <span class="plate">{{ $booking->vehicle?->plate_number ?? '-' }}</span>
+                        <span class="cell-sub">{{ $booking->vehicle?->name ?? '-' }}</span>
                     </td>
                     <td data-label="Jadwal">
                         <span class="cell-main xs">{{ $booking->start_time->format('d M Y, H:i') }}</span>
@@ -367,8 +386,13 @@
         var opt = selectEl.options[selectEl.selectedIndex];
         var driverName = opt ? opt.getAttribute('data-driver-name') : '';
         var nameInput = document.getElementById('driverNameInput');
-        if (driverName && nameInput) {
+        if (!nameInput) return;
+        if (driverName) {
             nameInput.value = driverName;
+            nameInput.readOnly = true;
+        } else {
+            nameInput.value = nameInput.dataset.defaultName || '';
+            nameInput.readOnly = false;
         }
     }
 </script>

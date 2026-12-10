@@ -4,9 +4,9 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>@yield('title', 'Sistem Armada Operasional') — PT. Nusantara Logistik</title>
-    <link rel="stylesheet" href="/assets/app.css?v=3">
+    <link rel="stylesheet" href="/assets/app.css?v=4">
     <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js" defer></script>
-    <script src="/assets/app.js?v=3" defer></script>
+    <script src="/assets/app.js?v=4" defer></script>
     @stack('head')
 </head>
 <body>
@@ -30,14 +30,14 @@
 
                 try {
                     // Ambil maksimal 10 notifikasi terbaru dalam 1 query ringan;
-                    // hanya hitung ulang total unread bila ke-10 item seluruhnya belum dibaca.
+                    // hitung total unread penuh apabila batch berisi 10 item (masih mungkin ada yang lebih lama).
                     $recentNotifications = $user->notifications()
                         ->select(['id', 'data', 'read_at', 'created_at'])
                         ->latest()
                         ->limit(10)
                         ->get();
                     $unreadInBatch = $recentNotifications->whereNull('read_at')->count();
-                    $unreadCount = $unreadInBatch === 10
+                    $unreadCount = $recentNotifications->count() === 10
                         ? $user->unreadNotifications()->count()
                         : $unreadInBatch;
                 } catch (\Throwable) {

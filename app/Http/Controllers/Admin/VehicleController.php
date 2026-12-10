@@ -13,6 +13,7 @@ use App\Models\User;
 use App\Models\Vehicle;
 use App\Services\BookingService;
 use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
 class VehicleController extends Controller
@@ -46,7 +47,8 @@ class VehicleController extends Controller
             'status' => Vehicle::STATUS_AVAILABLE,
         ]));
 
-        return back()->with('success', "Unit {$validated['plate_number']} berhasil ditambahkan.");
+        return $this->backToTab($request)
+            ->with('success', "Unit {$validated['plate_number']} berhasil ditambahkan.");
     }
 
     /**
@@ -66,7 +68,8 @@ class VehicleController extends Controller
         $validated = $request->validated();
         $vehicle->update(['status' => $validated['status']]);
 
-        return back()->with('success', "Status {$vehicle->plate_number} diperbarui menjadi {$validated['status']}.");
+        return $this->backToTab($request)
+            ->with('success', "Status {$vehicle->plate_number} diperbarui menjadi {$validated['status']}.");
     }
 
     /**
@@ -85,12 +88,12 @@ class VehicleController extends Controller
                 $request->validated()
             );
 
-            return back()->with(
+            return $this->backToTab($request)->with(
                 'success',
                 "Servis {$vehicle->plate_number} pada KM ".number_format($record->odometer_at_service).' berhasil dicatat.'
             );
         } catch (BookingDomainException $e) {
-            return back()->withErrors(['admin' => $e->getMessage()]);
+            return $this->backToTab($request)->withErrors(['admin' => $e->getMessage()]);
         }
     }
 
@@ -132,6 +135,24 @@ class VehicleController extends Controller
             ]);
         });
 
-        return back()->with('success', "Pengemudi {$validated['name']} ({$validated['license_type']}) berhasil didaftarkan.");
+        return $this->backToTab($request)
+            ->with('success', "Pengemudi {$validated['name']} ({$validated['license_type']}) berhasil didaftarkan.");
+    }
+
+    /**
+     * Mengembalikan redirect ke halaman sebelumnya dengan fragment tab yang diminta.
+     *
+     * @param  Request  $request  HTTP request aktif.
+     * @param  string  $defaultTab  Tab bawaan apabila `_tab` tidak valid/kosong.
+     * @return RedirectResponse
+     */
+    private function backToTab(Request $request, string $defaultTab = 'vehicles'): RedirectResponse
+    {
+        $tab = $request->input('_tab');
+        $targetTab = (is_string($tab) && in_array($tab, ['bookings', 'reports', 'vehicles'], true))
+            ? $tab
+            : $defaultTab;
+
+        return back()->withFragment($targetTab);
     }
 }

@@ -100,12 +100,12 @@
                         <span class="mono strong">{{ $booking->booking_code }}</span>
                     </td>
                     <td data-label="Pemohon">
-                        <span class="cell-main xs">{{ $booking->user->name }}</span>
-                        <span class="cell-sub">{{ $booking->user->employee_code }}</span>
+                        <span class="cell-main xs">{{ $booking->user?->name ?? '-' }}</span>
+                        <span class="cell-sub">{{ $booking->user?->employee_code ?? '-' }}</span>
                     </td>
                     <td data-label="Kendaraan">
-                        <span class="plate">{{ $booking->vehicle->plate_number }}</span>
-                        <span class="cell-sub">{{ $booking->vehicle->name }}</span>
+                        <span class="plate">{{ $booking->vehicle?->plate_number ?? '-' }}</span>
+                        <span class="cell-sub">{{ $booking->vehicle?->name ?? '-' }}</span>
                         <span class="cell-sub text-blue">Pengemudi: {{ $booking->driver_name }}</span>
                     </td>
                     <td data-label="Jadwal">
@@ -132,7 +132,10 @@
                                 </button>
                             </form>
                             <button type="button"
-                                    onclick="openHeadRejectModal('{{ route('division-head.approvals.reject', $booking) }}', '{{ $booking->booking_code }}', '{{ addslashes($booking->destination) }}')"
+                                    data-head-reject-trigger
+                                    data-action="{{ route('division-head.approvals.reject', $booking) }}"
+                                    data-code="{{ $booking->booking_code }}"
+                                    data-destination="{{ $booking->destination }}"
                                     class="btn btn-danger-soft btn-sm">
                                 <i data-lucide="x" class="ic ic-xs"></i>
                                 Tolak
@@ -234,9 +237,17 @@
 @push('scripts')
 <script>
     function openHeadRejectModal(actionUrl, code, destination) {
-        document.getElementById('headRejectForm').action = actionUrl;
+        var form = document.getElementById('headRejectForm');
+        form.reset();
+        form.action = actionUrl;
         document.getElementById('headRejectInfo').textContent = code + ' — Tujuan: ' + destination;
         window.NF.openModal('headRejectModal');
     }
+
+    document.addEventListener('click', function (e) {
+        var btn = e.target instanceof Element ? e.target.closest('[data-head-reject-trigger]') : null;
+        if (!btn) return;
+        openHeadRejectModal(btn.dataset.action || '', btn.dataset.code || '', btn.dataset.destination || '');
+    });
 </script>
 @endpush

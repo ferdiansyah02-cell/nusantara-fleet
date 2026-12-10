@@ -6,6 +6,8 @@ use App\Models\Booking;
 use App\Notifications\BookingReturnReminderNotification;
 use Carbon\Carbon;
 use Illuminate\Console\Command;
+use Illuminate\Support\Facades\Log;
+use Throwable;
 
 class SendReturnRemindersCommand extends Command
 {
@@ -46,18 +48,42 @@ class SendReturnRemindersCommand extends Command
 
         foreach ($dueBookings as $booking) {
             $notification = new BookingReturnReminderNotification($booking);
+            $hasActiveRecipient = false;
+            $deliveredAny = false;
 
             if ($booking->user && $booking->user->is_active) {
-                $booking->user->notify($notification);
+                $hasActiveRecipient = true;
+                try {
+                    $booking->user->notify($notification);
+                    $deliveredAny = true;
+                } catch (Throwable $e) {
+                    Log::warning('Gagal mengirim pengingat pengembalian ke pemohon: '.$e->getMessage(), [
+                        'booking_id' => $booking->id,
+                        'user_id' => $booking->user->id,
+                    ]);
+                }
             }
 
             $driverUser = $booking->driver?->user;
             if ($driverUser && $driverUser->is_active && $driverUser->id !== $booking->user_id) {
-                $driverUser->notify($notification);
+                $hasActiveRecipient = true;
+                try {
+                    $driverUser->notify($notification);
+                    $deliveredAny = true;
+                } catch (Throwable $e) {
+                    Log::warning('Gagal mengirim pengingat pengembalian ke pengemudi: '.$e->getMessage(), [
+                        'booking_id' => $booking->id,
+                        'user_id' => $driverUser->id,
+                    ]);
+                }
             }
 
-            $booking->update(['return_reminder_sent_at' => $now]);
-            $sentCount++;
+            if ($deliveredAny || ! $hasActiveRecipient) {
+                $booking->update(['return_reminder_sent_at' => $now]);
+                if ($deliveredAny) {
+                    $sentCount++;
+                }
+            }
         }
 
         $this->info("Pengingat pengembalian terkirim untuk {$sentCount} peminjaman.");

@@ -11,6 +11,7 @@ use Carbon\Carbon;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
+use Throwable;
 
 class BookingController extends Controller
 {
@@ -35,13 +36,44 @@ class BookingController extends Controller
         $availableDrivers = collect();
         $requiresHeadApproval = false;
         $availabilityError = null;
-        $startTime = $request->query('start_time');
-        $endTime = $request->query('end_time');
 
-        if ($startTime && $endTime) {
+        $rawStart = $request->query('start_time');
+        $rawEnd = $request->query('end_time');
+        $startTime = is_string($rawStart) ? trim($rawStart) : null;
+        $endTime = is_string($rawEnd) ? trim($rawEnd) : null;
+        $parsedStart = null;
+        $parsedEnd = null;
+
+        if ($startTime !== null && $startTime !== '') {
             try {
                 $parsedStart = Carbon::parse($startTime);
+                $startTime = $parsedStart->second !== 0
+                    ? $parsedStart->format('Y-m-d\TH:i:s')
+                    : $parsedStart->format('Y-m-d\TH:i');
+            } catch (Throwable) {
+                $startTime = null;
+                $availabilityError = 'Format tanggal dan jam mulai tidak valid.';
+            }
+        } else {
+            $startTime = null;
+        }
+
+        if ($endTime !== null && $endTime !== '') {
+            try {
                 $parsedEnd = Carbon::parse($endTime);
+                $endTime = $parsedEnd->second !== 0
+                    ? $parsedEnd->format('Y-m-d\TH:i:s')
+                    : $parsedEnd->format('Y-m-d\TH:i');
+            } catch (Throwable) {
+                $endTime = null;
+                $availabilityError ??= 'Format tanggal dan jam selesai tidak valid.';
+            }
+        } else {
+            $endTime = null;
+        }
+
+        if ($parsedStart !== null && $parsedEnd !== null) {
+            try {
                 $availableVehicles = $this->bookingService->getAvailableVehicles(
                     $parsedStart,
                     $parsedEnd,

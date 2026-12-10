@@ -5,11 +5,22 @@
 // download file public/index.php dari directive handle:filesystem.
 $requestPath = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/';
 if (str_starts_with($requestPath, '/assets/')) {
+    $method = strtoupper((string) ($_SERVER['REQUEST_METHOD'] ?? 'GET'));
     $assetsRoot = realpath(__DIR__ . '/../public/assets');
-    $relativePath = ltrim(substr($requestPath, strlen('/assets/')), '/');
-    $targetFile = $assetsRoot ? realpath($assetsRoot . DIRECTORY_SEPARATOR . $relativePath) : false;
+    $relativePath = ltrim(rawurldecode(substr($requestPath, strlen('/assets/'))), '/\\');
+    $normalizedRelative = str_replace(['/', '\\'], DIRECTORY_SEPARATOR, $relativePath);
+    $targetFile = ($assetsRoot !== false && $normalizedRelative !== '')
+        ? realpath($assetsRoot . DIRECTORY_SEPARATOR . $normalizedRelative)
+        : false;
 
     if ($targetFile !== false && $assetsRoot !== false && str_starts_with($targetFile, $assetsRoot . DIRECTORY_SEPARATOR) && is_file($targetFile)) {
+        if (! in_array($method, ['GET', 'HEAD'], true)) {
+            http_response_code(405);
+            header('Allow: GET, HEAD');
+            header('Content-Type: text/plain; charset=utf-8');
+            exit;
+        }
+
         $ext = strtolower(pathinfo($targetFile, PATHINFO_EXTENSION));
         $mimeTypes = [
             'css' => 'text/css; charset=utf-8',
@@ -28,9 +39,20 @@ if (str_starts_with($requestPath, '/assets/')) {
         header('CDN-Cache-Control: public, max-age=31536000, immutable');
         header('Vercel-CDN-Cache-Control: public, max-age=31536000, immutable');
         header('Content-Length: ' . (string) filesize($targetFile));
-        readfile($targetFile);
+
+        if ($method !== 'HEAD') {
+            readfile($targetFile);
+        }
         exit;
     }
+
+    http_response_code(404);
+    header('Content-Type: text/plain; charset=utf-8');
+    header('Cache-Control: no-store');
+    if ($method !== 'HEAD') {
+        echo 'Asset not found.';
+    }
+    exit;
 }
 
 // Pastikan folder kompilasi Blade tersedia di /tmp (filesystem Vercel bersifat read-only)

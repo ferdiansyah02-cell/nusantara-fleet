@@ -37,6 +37,12 @@ return Application::configure(basePath: dirname(__DIR__))
                 ], 419);
             }
 
+            if ($request->user()) {
+                return redirect()
+                    ->to($request->user()->portalRoute())
+                    ->withErrors(['session' => 'Sesi formulir kedaluwarsa. Silakan muat ulang dan coba kembali.']);
+            }
+
             return redirect()
                 ->route('login')
                 ->withErrors(['email' => 'Sesi halaman kedaluwarsa. Silakan coba masuk kembali.'])

@@ -41,12 +41,23 @@ class BookingManagementController extends Controller
     public function index(Request $request): View
     {
         $user = $request->user()->loadMissing('branch:id,code,name');
-        $selectedMonth = $request->query('month', Carbon::now()->format('Y-m'));
-        $monthStart = Carbon::createFromFormat('Y-m-d', $selectedMonth.'-01')->startOfMonth();
+        $rawMonth = $request->query('month');
+        $selectedMonth = (is_string($rawMonth) && preg_match('/^\d{4}-(0[1-9]|1[0-2])$/', $rawMonth) === 1)
+            ? $rawMonth
+            : Carbon::now()->format('Y-m');
+        $monthStart = Carbon::createFromFormat('!Y-m-d', $selectedMonth.'-01')->startOfMonth();
         $monthEnd = $monthStart->copy()->addMonth();
 
-        $requestedBranchId = $request->filled('branch_id') ? (int) $request->query('branch_id') : null;
+        $rawBranch = $request->query('branch_id');
+        $requestedBranchId = (is_string($rawBranch) && preg_match('/^[1-9]\d{0,17}$/', $rawBranch) === 1)
+            ? (int) $rawBranch
+            : null;
         $effectiveBranchId = $user->effectiveBranchId($requestedBranchId);
+
+        $rawTab = $request->query('tab');
+        $activeTab = (is_string($rawTab) && in_array($rawTab, ['bookings', 'reports', 'vehicles'], true))
+            ? $rawTab
+            : 'bookings';
 
         // Ringkasan jumlah per status via satu query agregat (akurat lintas seluruh halaman)
         $statusCounts = Booking::query()
@@ -88,7 +99,7 @@ class BookingManagementController extends Controller
                 ELSE 8 END")
             ->orderByDesc('start_time')
             ->paginate(self::BOOKINGS_PER_PAGE)
-            ->withQueryString();
+            ->appends($request->except('tab'));
 
         $vehicles = Vehicle::query()
             ->select([
@@ -142,6 +153,7 @@ class BookingManagementController extends Controller
         return view('admin.dashboard', [
             'selectedMonth' => $selectedMonth,
             'selectedBranchId' => $effectiveBranchId,
+            'activeTab' => $activeTab,
             'branches' => $branches,
             'divisions' => $divisions,
             'bookings' => $bookings,
