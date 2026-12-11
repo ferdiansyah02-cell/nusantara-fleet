@@ -5,9 +5,13 @@
 // download file public/index.php dari directive handle:filesystem.
 $requestPath = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/';
 if (str_starts_with($requestPath, '/assets/')) {
+    $isHead = strtoupper($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'HEAD';
     $assetsRoot = realpath(__DIR__ . '/../public/assets');
-    $relativePath = ltrim(substr($requestPath, strlen('/assets/')), '/');
-    $targetFile = $assetsRoot ? realpath($assetsRoot . DIRECTORY_SEPARATOR . $relativePath) : false;
+    $relativePath = rawurldecode(ltrim(substr($requestPath, strlen('/assets/')), '/'));
+    $hasNullByte = str_contains($relativePath, "\0");
+    $targetFile = (! $hasNullByte && $assetsRoot && $relativePath !== '')
+        ? realpath($assetsRoot . DIRECTORY_SEPARATOR . $relativePath)
+        : false;
 
     if ($targetFile !== false && $assetsRoot !== false && str_starts_with($targetFile, $assetsRoot . DIRECTORY_SEPARATOR) && is_file($targetFile)) {
         $ext = strtolower(pathinfo($targetFile, PATHINFO_EXTENSION));
@@ -28,9 +32,18 @@ if (str_starts_with($requestPath, '/assets/')) {
         header('CDN-Cache-Control: public, max-age=31536000, immutable');
         header('Vercel-CDN-Cache-Control: public, max-age=31536000, immutable');
         header('Content-Length: ' . (string) filesize($targetFile));
-        readfile($targetFile);
+        if (! $isHead) {
+            readfile($targetFile);
+        }
         exit;
     }
+
+    http_response_code(404);
+    header('Content-Type: text/plain; charset=utf-8');
+    if (! $isHead) {
+        echo 'Not Found';
+    }
+    exit;
 }
 
 // Pastikan folder kompilasi Blade tersedia di /tmp (filesystem Vercel bersifat read-only)

@@ -55,10 +55,17 @@
     </div>
     <div class="grid-cards">
         @foreach($activeTripItems as $trip)
-        @php $isOnTrip = (bool) $trip->checkoutLog; @endphp
+        @php
+            $isOnTrip = (bool) $trip->checkoutLog;
+            $plateNumber = $trip->vehicle?->plate_number ?? '-';
+            $currentOdometer = (int) ($trip->vehicle?->current_odometer ?? 0);
+            $endTimeLabel = $trip->start_time->isSameDay($trip->end_time)
+                ? $trip->end_time->format('H:i')
+                : $trip->end_time->format('d M, H:i');
+        @endphp
         <article class="trip-card {{ $isOnTrip ? 'is-ontrip' : '' }}">
             <div class="row between">
-                <span class="plate">{{ $trip->vehicle->plate_number }}</span>
+                <span class="plate">{{ $plateNumber }}</span>
                 @if($isOnTrip)
                     <span class="badge badge-cyan">ON TRIP &bull; KM {{ number_format($trip->checkoutLog->odometer_start) }}</span>
                 @else
@@ -72,22 +79,30 @@
             </div>
 
             <div class="meta">
-                <span><i data-lucide="car" class="ic ic-xs"></i> {{ $trip->vehicle->name }}</span>
-                <span><i data-lucide="user" class="ic ic-xs"></i> {{ $trip->user->name }}</span>
-                <span><i data-lucide="clock" class="ic ic-xs"></i> {{ $trip->start_time->format('d M, H:i') }} – {{ $trip->end_time->format('H:i') }}</span>
+                <span><i data-lucide="car" class="ic ic-xs"></i> {{ $trip->vehicle?->name ?? '-' }}</span>
+                <span><i data-lucide="user" class="ic ic-xs"></i> {{ $trip->user?->name ?? '-' }}</span>
+                <span><i data-lucide="clock" class="ic ic-xs"></i> {{ $trip->start_time->format('d M, H:i') }} – {{ $endTimeLabel }}</span>
             </div>
 
             <div>
                 @if(!$isOnTrip)
                     <button type="button"
-                            onclick="openCheckOutModal('{{ route('driver.trips.checkout', $trip) }}', '{{ $trip->booking_code }}', '{{ $trip->vehicle->plate_number }}', {{ $trip->vehicle->current_odometer }})"
+                            data-checkout-btn
+                            data-action="{{ route('driver.trips.checkout', $trip) }}"
+                            data-code="{{ $trip->booking_code }}"
+                            data-plate="{{ $plateNumber }}"
+                            data-odo="{{ $currentOdometer }}"
                             class="btn btn-cyan btn-block">
                         <i data-lucide="play" class="ic ic-sm"></i>
                         Check-Out (Catat KM Awal)
                     </button>
                 @else
                     <button type="button"
-                            onclick="openCheckInModal('{{ route('driver.trips.checkin', $trip) }}', '{{ $trip->booking_code }}', '{{ $trip->vehicle->plate_number }}', {{ $trip->checkoutLog->odometer_start }})"
+                            data-checkin-btn
+                            data-action="{{ route('driver.trips.checkin', $trip) }}"
+                            data-code="{{ $trip->booking_code }}"
+                            data-plate="{{ $plateNumber }}"
+                            data-odo="{{ (int) $trip->checkoutLog->odometer_start }}"
                             class="btn btn-success btn-block">
                         <i data-lucide="flag" class="ic ic-sm"></i>
                         Check-In (Selesai &amp; Biaya)
@@ -137,19 +152,23 @@
             </thead>
             <tbody>
                 @forelse($trips as $trip)
+                @php
+                    $plateNumber = $trip->vehicle?->plate_number ?? '-';
+                    $currentOdometer = (int) ($trip->vehicle?->current_odometer ?? 0);
+                @endphp
                 <tr data-status="{{ $trip->status }}">
                     <td data-label="Kode" class="mono strong">{{ $trip->booking_code }}</td>
                     <td data-label="Kendaraan">
-                        <span class="plate">{{ $trip->vehicle->plate_number }}</span>
-                        <span class="cell-sub">{{ $trip->vehicle->name }} &bull; {{ number_format($trip->vehicle->current_odometer) }} km</span>
+                        <span class="plate">{{ $plateNumber }}</span>
+                        <span class="cell-sub">{{ $trip->vehicle?->name ?? '-' }} &bull; {{ number_format($currentOdometer) }} km</span>
                     </td>
                     <td data-label="Pemohon">
-                        <span class="cell-main xs">{{ $trip->user->name }}</span>
-                        <span class="cell-sub">{{ $trip->division->name }}</span>
+                        <span class="cell-main xs">{{ $trip->user?->name ?? '-' }}</span>
+                        <span class="cell-sub">{{ $trip->division?->name ?? '-' }}</span>
                     </td>
                     <td data-label="Jadwal & Tujuan">
                         <span class="cell-main xs">{{ $trip->destination }}</span>
-                        <span class="cell-sub">{{ $trip->start_time->format('d M Y, H:i') }} – {{ $trip->end_time->format('d M, H:i') }}</span>
+                        <span class="cell-sub">{{ $trip->start_time->format('d M Y, H:i') }} – {{ $trip->end_time->format('d M Y, H:i') }}</span>
                         <span class="cell-sub subtle max-w-xs truncate">{{ $trip->purpose }}</span>
                     </td>
                     <td data-label="Status">
@@ -159,6 +178,14 @@
                             <span class="badge badge-blue">Siap Berangkat</span>
                         @elseif($trip->status === 'completed')
                             <span class="badge badge-green">Selesai</span>
+                        @elseif($trip->status === 'rejected')
+                            <span class="badge badge-red">Ditolak</span>
+                        @elseif($trip->status === 'cancelled')
+                            <span class="badge badge-gray">Dibatalkan</span>
+                        @elseif($trip->status === 'pending_head_approval')
+                            <span class="badge badge-orange">Menunggu Kadiv</span>
+                        @elseif($trip->status === 'pending_admin_approval' || $trip->status === 'pending')
+                            <span class="badge badge-amber">Menunggu Admin</span>
                         @else
                             <span class="badge badge-amber">{{ $trip->status }}</span>
                         @endif
@@ -166,18 +193,32 @@
                     <td class="actions" data-label="Aksi">
                         @if($trip->status === 'approved' && !$trip->checkoutLog)
                             <button type="button"
-                                    onclick="openCheckOutModal('{{ route('driver.trips.checkout', $trip) }}', '{{ $trip->booking_code }}', '{{ $trip->vehicle->plate_number }}', {{ $trip->vehicle->current_odometer }})"
+                                    data-checkout-btn
+                                    data-action="{{ route('driver.trips.checkout', $trip) }}"
+                                    data-code="{{ $trip->booking_code }}"
+                                    data-plate="{{ $plateNumber }}"
+                                    data-odo="{{ $currentOdometer }}"
                                     class="btn btn-cyan btn-sm">
                                 <i data-lucide="play" class="ic ic-xs"></i> Check-Out
                             </button>
                         @elseif($trip->status === 'approved' && $trip->checkoutLog)
                             <button type="button"
-                                    onclick="openCheckInModal('{{ route('driver.trips.checkin', $trip) }}', '{{ $trip->booking_code }}', '{{ $trip->vehicle->plate_number }}', {{ $trip->checkoutLog->odometer_start }})"
+                                    data-checkin-btn
+                                    data-action="{{ route('driver.trips.checkin', $trip) }}"
+                                    data-code="{{ $trip->booking_code }}"
+                                    data-plate="{{ $plateNumber }}"
+                                    data-odo="{{ (int) $trip->checkoutLog->odometer_start }}"
                                     class="btn btn-success btn-sm">
                                 <i data-lucide="flag" class="ic ic-xs"></i> Check-In
                             </button>
                         @elseif($trip->returnLog)
                             <span class="badge badge-plain badge-green">+{{ number_format($trip->returnLog->distance_km) }} km</span>
+                        @elseif($trip->status === 'rejected')
+                            <span class="xs text-red">Ditolak</span>
+                        @elseif($trip->status === 'cancelled')
+                            <span class="xs subtle">Dibatalkan</span>
+                        @elseif($trip->status === 'completed')
+                            <span class="xs subtle">Selesai</span>
                         @else
                             <span class="xs muted">Menunggu Approval</span>
                         @endif
@@ -215,7 +256,7 @@
             <div class="modal__body">
                 <div class="field">
                     <label for="checkOutOdoInput" class="label">Odometer Awal (KM)</label>
-                    <input id="checkOutOdoInput" type="number" name="start_odometer" required class="input">
+                    <input id="checkOutOdoInput" type="number" name="start_odometer" min="0" max="4294967295" required class="input">
                 </div>
                 <div class="field">
                     <label for="checkOutNotes" class="label">Catatan Awal (Opsional)</label>
@@ -247,7 +288,7 @@
             <div class="modal__body">
                 <div class="field">
                     <label for="checkInOdoInput" class="label">Odometer Akhir (KM)</label>
-                    <input id="checkInOdoInput" type="number" name="end_odometer" required class="input">
+                    <input id="checkInOdoInput" type="number" name="end_odometer" min="0" max="4294967295" required class="input">
                 </div>
                 <div class="form-grid form-grid--2">
                     <div class="field">
@@ -272,15 +313,15 @@
                 <div class="form-grid form-grid--3">
                     <div class="field">
                         <label class="label">Biaya BBM (Rp)</label>
-                        <input type="number" name="fuel_cost" value="0" min="0" step="1000" class="input">
+                        <input type="number" name="fuel_cost" value="0" min="0" max="9999999999.99" step="0.01" class="input">
                     </div>
                     <div class="field">
                         <label class="label">Biaya Tol (Rp)</label>
-                        <input type="number" name="toll_cost" value="0" min="0" step="1000" class="input">
+                        <input type="number" name="toll_cost" value="0" min="0" max="9999999999.99" step="0.01" class="input">
                     </div>
                     <div class="field">
                         <label class="label">Biaya Lain (Rp)</label>
-                        <input type="number" name="other_cost" value="0" min="0" step="1000" class="input">
+                        <input type="number" name="other_cost" value="0" min="0" max="9999999999.99" step="0.01" class="input">
                     </div>
                 </div>
                 <div class="field">
@@ -300,21 +341,53 @@
 @push('scripts')
 <script>
     function openCheckOutModal(url, code, plate, odo) {
-        document.getElementById('checkOutForm').action = url;
-        document.getElementById('checkOutInfo').textContent = code + ' · ' + plate + ' (Odometer tercatat: ' + odo.toLocaleString('id-ID') + ' km)';
+        var form = document.getElementById('checkOutForm');
+        var numericOdo = Number(odo) || 0;
+        form.reset();
+        form.action = url;
+        document.getElementById('checkOutInfo').textContent = code + ' · ' + plate + ' (Odometer tercatat: ' + numericOdo.toLocaleString('id-ID') + ' km)';
         var input = document.getElementById('checkOutOdoInput');
-        input.min = String(odo);
-        input.value = String(odo);
+        input.min = String(numericOdo);
+        input.value = String(numericOdo);
         window.NF.openModal('checkOutModal');
     }
 
     function openCheckInModal(url, code, plate, startOdo) {
-        document.getElementById('checkInForm').action = url;
-        document.getElementById('checkInInfo').textContent = code + ' · ' + plate + ' (KM Awal: ' + startOdo.toLocaleString('id-ID') + ' km)';
+        var form = document.getElementById('checkInForm');
+        var numericOdo = Number(startOdo) || 0;
+        form.reset();
+        form.action = url;
+        document.getElementById('checkInInfo').textContent = code + ' · ' + plate + ' (KM Awal: ' + numericOdo.toLocaleString('id-ID') + ' km)';
         var input = document.getElementById('checkInOdoInput');
-        input.min = String(startOdo);
-        input.value = String(startOdo + 30);
+        input.min = String(numericOdo);
+        input.value = String(Math.min(4294967295, numericOdo + 30));
         window.NF.openModal('checkInModal');
     }
+
+    document.addEventListener('click', function (e) {
+        var target = e.target && e.target.nodeType === 1 ? e.target : e.target?.parentElement;
+        if (!target || !target.closest) return;
+
+        var checkoutBtn = target.closest('[data-checkout-btn]');
+        if (checkoutBtn) {
+            openCheckOutModal(
+                checkoutBtn.dataset.action || '',
+                checkoutBtn.dataset.code || '',
+                checkoutBtn.dataset.plate || '',
+                checkoutBtn.dataset.odo || 0
+            );
+            return;
+        }
+
+        var checkinBtn = target.closest('[data-checkin-btn]');
+        if (checkinBtn) {
+            openCheckInModal(
+                checkinBtn.dataset.action || '',
+                checkinBtn.dataset.code || '',
+                checkinBtn.dataset.plate || '',
+                checkinBtn.dataset.odo || 0
+            );
+        }
+    });
 </script>
 @endpush
