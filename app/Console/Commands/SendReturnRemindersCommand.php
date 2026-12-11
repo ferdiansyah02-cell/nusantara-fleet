@@ -46,18 +46,40 @@ class SendReturnRemindersCommand extends Command
 
         foreach ($dueBookings as $booking) {
             $notification = new BookingReturnReminderNotification($booking);
+            $hasRecipients = false;
+            $deliveredCount = 0;
 
             if ($booking->user && $booking->user->is_active) {
-                $booking->user->notify($notification);
+                $hasRecipients = true;
+                try {
+                    $booking->user->notify($notification);
+                    $deliveredCount++;
+                } catch (\Throwable $e) {
+                    \Illuminate\Support\Facades\Log::warning('Gagal mengirim pengingat pengembalian ke pemohon: '.$e->getMessage(), [
+                        'booking_id' => $booking->id,
+                        'user_id' => $booking->user_id,
+                    ]);
+                }
             }
 
             $driverUser = $booking->driver?->user;
             if ($driverUser && $driverUser->is_active && $driverUser->id !== $booking->user_id) {
-                $driverUser->notify($notification);
+                $hasRecipients = true;
+                try {
+                    $driverUser->notify($notification);
+                    $deliveredCount++;
+                } catch (\Throwable $e) {
+                    \Illuminate\Support\Facades\Log::warning('Gagal mengirim pengingat pengembalian ke pengemudi: '.$e->getMessage(), [
+                        'booking_id' => $booking->id,
+                        'driver_user_id' => $driverUser->id,
+                    ]);
+                }
             }
 
-            $booking->update(['return_reminder_sent_at' => $now]);
-            $sentCount++;
+            if (! $hasRecipients || $deliveredCount > 0) {
+                $booking->update(['return_reminder_sent_at' => $now]);
+                $sentCount++;
+            }
         }
 
         $this->info("Pengingat pengembalian terkirim untuk {$sentCount} peminjaman.");

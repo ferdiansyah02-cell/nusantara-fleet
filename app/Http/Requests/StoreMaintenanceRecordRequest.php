@@ -25,10 +25,24 @@ class StoreMaintenanceRecordRequest extends FormRequest
     {
         return [
             'service_date' => ['required', 'date'],
-            'odometer_at_service' => ['required', 'integer', 'min:0'],
+            'odometer_at_service' => ['required', 'integer', 'min:0', 'max:4294967295'],
             'description' => ['required', 'string', 'max:255'],
-            'cost' => ['required', 'numeric', 'min:0'],
+            'cost' => ['required', 'numeric', 'min:0', 'max:9999999999.99'],
             'restore_available' => ['nullable', 'boolean'],
         ];
+    }
+
+    /**
+     * Mempertahankan fragment tab aktif apabila validasi catatan servis gagal.
+     *
+     * @return string
+     */
+    protected function getRedirectUrl(): string
+    {
+        $tab = $this->input('_tab');
+        $fragment = in_array($tab, ['bookings', 'reports', 'vehicles'], true) ? $tab : 'vehicles';
+        $base = strtok(parent::getRedirectUrl(), '#') ?: parent::getRedirectUrl();
+
+        return $base.'#'.$fragment;
     }
 }
