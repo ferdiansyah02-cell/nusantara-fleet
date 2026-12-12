@@ -347,8 +347,15 @@ class ReportingService
     public function sanitizeCsvCell(mixed $value): string
     {
         $str = (string) $value;
+        $trimmed = ltrim($str, " \t\r\n");
 
-        if ($str !== '' && in_array($str[0], ['=', '+', '-', '@', "\t", "\r"], true)) {
+        if (
+            $str !== ''
+            && (
+                in_array($str[0], ['=', '+', '-', '@', "\t", "\r", "\n"], true)
+                || ($trimmed !== '' && in_array($trimmed[0], ['=', '+', '-', '@'], true))
+            )
+        ) {
             return "'".$str;
         }
 

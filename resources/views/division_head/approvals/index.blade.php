@@ -100,12 +100,12 @@
                         <span class="mono strong">{{ $booking->booking_code }}</span>
                     </td>
                     <td data-label="Pemohon">
-                        <span class="cell-main xs">{{ $booking->user->name }}</span>
-                        <span class="cell-sub">{{ $booking->user->employee_code }}</span>
+                        <span class="cell-main xs">{{ $booking->user?->name ?? '-' }}</span>
+                        <span class="cell-sub">{{ $booking->user?->employee_code ?? '-' }}</span>
                     </td>
                     <td data-label="Kendaraan">
-                        <span class="plate">{{ $booking->vehicle->plate_number }}</span>
-                        <span class="cell-sub">{{ $booking->vehicle->name }}</span>
+                        <span class="plate">{{ $booking->vehicle?->plate_number ?? '-' }}</span>
+                        <span class="cell-sub">{{ $booking->vehicle?->name ?? '-' }}</span>
                         <span class="cell-sub text-blue">Pengemudi: {{ $booking->driver_name }}</span>
                     </td>
                     <td data-label="Jadwal">
@@ -132,7 +132,10 @@
                                 </button>
                             </form>
                             <button type="button"
-                                    onclick="openHeadRejectModal('{{ route('division-head.approvals.reject', $booking) }}', '{{ $booking->booking_code }}', '{{ addslashes($booking->destination) }}')"
+                                    data-head-reject-btn
+                                    data-action="{{ route('division-head.approvals.reject', $booking) }}"
+                                    data-code="{{ $booking->booking_code }}"
+                                    data-destination="{{ $booking->destination }}"
                                     class="btn btn-danger-soft btn-sm">
                                 <i data-lucide="x" class="ic ic-xs"></i>
                                 Tolak
@@ -180,8 +183,8 @@
                 @forelse($decisionHistory as $item)
                 <tr>
                     <td data-label="Waktu" class="xs muted nowrap">{{ $item->decided_at?->format('d M Y, H:i') }}</td>
-                    <td data-label="Kode" class="mono strong">{{ $item->booking?->booking_code }}</td>
-                    <td data-label="Pemohon" class="cell-main xs">{{ $item->booking?->user?->name }}</td>
+                    <td data-label="Kode" class="mono strong">{{ $item->booking?->booking_code ?? '-' }}</td>
+                    <td data-label="Pemohon" class="cell-main xs">{{ $item->booking?->user?->name ?? '-' }}</td>
                     <td data-label="Keputusan">
                         <span class="badge {{ $item->decision === 'approved' ? 'badge-green' : 'badge-red' }}">
                             {{ $item->decision === 'approved' ? 'Disetujui' : 'Ditolak' }}
@@ -234,9 +237,18 @@
 @push('scripts')
 <script>
     function openHeadRejectModal(actionUrl, code, destination) {
-        document.getElementById('headRejectForm').action = actionUrl;
+        var form = document.getElementById('headRejectForm');
+        form.reset();
+        form.action = actionUrl;
         document.getElementById('headRejectInfo').textContent = code + ' — Tujuan: ' + destination;
         window.NF.openModal('headRejectModal');
     }
+
+    document.addEventListener('click', function (e) {
+        var target = e.target && e.target.nodeType === 1 ? e.target : e.target?.parentElement;
+        var btn = target && target.closest ? target.closest('[data-head-reject-btn]') : null;
+        if (!btn) return;
+        openHeadRejectModal(btn.dataset.action || '', btn.dataset.code || '', btn.dataset.destination || '');
+    });
 </script>
 @endpush

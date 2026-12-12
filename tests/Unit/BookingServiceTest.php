@@ -141,4 +141,23 @@ class BookingServiceTest extends TestCase
         $this->expectException(BookingDomainException::class);
         $this->service->calculateUtilizationPercentage(-4.0, 220.0);
     }
+
+    #[Test]
+    public function it_rejects_schedule_exceeding_operational_end_by_seconds(): void
+    {
+        $referenceNow = Carbon::parse('2026-11-17 08:00:00');
+
+        $this->service->validateScheduleWindow(
+            Carbon::parse('2026-11-18 18:00:00'),
+            Carbon::parse('2026-11-18 20:00:00'),
+            $referenceNow
+        );
+
+        $this->expectException(BookingDomainException::class);
+        $this->service->validateScheduleWindow(
+            Carbon::parse('2026-11-18 18:00:00'),
+            Carbon::parse('2026-11-18 20:00:30'),
+            $referenceNow
+        );
+    }
 }

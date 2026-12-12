@@ -9,7 +9,23 @@
     $approvedCount  = $bookingStats['approved'] ?? 0;
     $completedCount = $bookingStats['completed'] ?? 0;
     $totalCount     = $bookingStats['total'] ?? $myBookings->count();
-    $hasSearch      = $startTime && $endTime && !$availabilityError;
+    $hasSearch      = ($startTimeInput ?? null) && ($endTimeInput ?? null) && !$availabilityError;
+    $availableVehicleIds = $availableVehicles->pluck('id')->all();
+    $oldVehicleId = old('vehicle_id');
+    $selectedVehicleId = ($oldVehicleId !== null && in_array((int) $oldVehicleId, $availableVehicleIds, true))
+        ? (int) $oldVehicleId
+        : $availableVehicles->first()?->id;
+    $availableDriverIds = $availableDrivers->pluck('id')->all();
+    $oldDriverId = old('driver_id');
+    $selectedDriverId = ($oldDriverId !== null && $oldDriverId !== '' && in_array((int) $oldDriverId, $availableDriverIds, true))
+        ? (int) $oldDriverId
+        : null;
+    $selectedDriverRecord = $selectedDriverId !== null
+        ? $availableDrivers->firstWhere('id', $selectedDriverId)
+        : null;
+    $driverNameValue = $selectedDriverRecord
+        ? ($selectedDriverRecord->user?->name ?? old('driver_name', $user->name))
+        : (($oldDriverId && $selectedDriverId === null) ? $user->name : old('driver_name', $user->name));
 @endphp
 
 <!-- Page Header -->
@@ -17,7 +33,7 @@
     <div>
         <div class="page-head__eyebrow">
             <i data-lucide="building-2" class="ic ic-xs"></i>
-            <span>{{ $user->division->name ?? 'Divisi Operasional' }}</span>
+            <span>{{ $user->division?->name ?? 'Divisi Operasional' }}</span>
             @if($user->branch)
                 <span>&bull;</span>
                 <span>{{ $user->branch->name }} ({{ $user->branch->code }})</span>
@@ -76,11 +92,11 @@
         <form method="GET" action="{{ route('employee.bookings.index') }}" class="form-grid form-grid--3" style="align-items:end">
             <div class="field">
                 <label for="searchStart" class="label">Tanggal &amp; Jam Mulai</label>
-                <input id="searchStart" type="datetime-local" name="start_time" value="{{ $startTime }}" required class="input">
+                <input id="searchStart" type="datetime-local" name="start_time" value="{{ $startTimeInput }}" required class="input">
             </div>
             <div class="field">
                 <label for="searchEnd" class="label">Tanggal &amp; Jam Selesai</label>
-                <input id="searchEnd" type="datetime-local" name="end_time" value="{{ $endTime }}" required class="input">
+                <input id="searchEnd" type="datetime-local" name="end_time" value="{{ $endTimeInput }}" required class="input">
             </div>
             <div class="field">
                 <button type="submit" class="btn btn-primary btn-block">
@@ -127,8 +143,8 @@
                 </div>
             @else
                 <div class="grid-cards" id="vehicleCardGrid">
-                    @foreach($availableVehicles as $index => $vehicle)
-                    @php $isSelected = old('vehicle_id') ? (int) old('vehicle_id') === $vehicle->id : $index === 0; @endphp
+                    @foreach($availableVehicles as $vehicle)
+                    @php $isSelected = $selectedVehicleId === $vehicle->id; @endphp
                     <button type="button"
                             data-vehicle-id="{{ $vehicle->id }}"
                             onclick="selectVehicleCard({{ $vehicle->id }})"
@@ -154,8 +170,8 @@
                 <!-- Step 2 Submission Form -->
                 <form method="POST" action="{{ route('employee.bookings.store') }}" class="card card--muted">
                     @csrf
-                    <input type="hidden" name="start_time" value="{{ $startTime }}">
-                    <input type="hidden" name="end_time" value="{{ $endTime }}">
+                    <input type="hidden" name="start_time" value="{{ $startTimeInput }}">
+                    <input type="hidden" name="end_time" value="{{ $endTimeInput }}">
 
                     <div class="card__body stack">
                         <div class="row">
@@ -168,7 +184,7 @@
                                 <label for="vehicleSelect" class="label">Kendaraan Terpilih</label>
                                 <select id="vehicleSelect" name="vehicle_id" required onchange="selectVehicleCard(this.value)" class="select">
                                     @foreach($availableVehicles as $vehicle)
-                                        <option value="{{ $vehicle->id }}" @selected(old('vehicle_id') == $vehicle->id)>
+                                        <option value="{{ $vehicle->id }}" @selected($selectedVehicleId === $vehicle->id)>
                                             {{ $vehicle->plate_number }} — {{ $vehicle->name }} ({{ $vehicle->type === 'mobil_dinas' ? 'Mobil Dinas' : 'Van Logistik' }})
                                         </option>
                                     @endforeach
@@ -180,7 +196,7 @@
                                 <select id="driverPoolSelect" name="driver_id" onchange="onDriverPoolChange(this)" class="select">
                                     <option value="">-- Kemudikan Sendiri (Self-Drive) --</option>
                                     @foreach($availableDrivers as $drv)
-                                        <option value="{{ $drv->id }}" data-driver-name="{{ $drv->user?->name }}" @selected(old('driver_id') == $drv->id)>
+                                        <option value="{{ $drv->id }}" data-driver-name="{{ $drv->user?->name }}" @selected($selectedDriverId === $drv->id)>
                                             {{ $drv->user?->name }} — {{ $drv->license_type }} (s.d. {{ $drv->license_expiry->format('d M Y') }})
                                         </option>
                                     @endforeach
@@ -189,7 +205,7 @@
 
                             <div class="field">
                                 <label for="driverNameInput" class="label">Nama Pengemudi</label>
-                                <input id="driverNameInput" type="text" name="driver_name" value="{{ old('driver_name', $user->name) }}" required class="input">
+                                <input id="driverNameInput" type="text" name="driver_name" value="{{ $driverNameValue }}" data-default-name="{{ $user->name }}" required class="input">
                             </div>
 
                             <div class="field">
@@ -284,8 +300,8 @@
                         <span class="mono strong">{{ $booking->booking_code }}</span>
                     </td>
                     <td data-label="Kendaraan">
-                        <span class="plate">{{ $booking->vehicle->plate_number }}</span>
-                        <span class="cell-sub">{{ $booking->vehicle->name }}</span>
+                        <span class="plate">{{ $booking->vehicle?->plate_number ?? '-' }}</span>
+                        <span class="cell-sub">{{ $booking->vehicle?->name ?? '-' }}</span>
                     </td>
                     <td data-label="Jadwal">
                         <span class="cell-main xs">{{ $booking->start_time->format('d M Y, H:i') }}</span>
@@ -367,9 +383,8 @@
         var opt = selectEl.options[selectEl.selectedIndex];
         var driverName = opt ? opt.getAttribute('data-driver-name') : '';
         var nameInput = document.getElementById('driverNameInput');
-        if (driverName && nameInput) {
-            nameInput.value = driverName;
-        }
+        if (!nameInput) return;
+        nameInput.value = driverName ? driverName : (nameInput.dataset.defaultName || '');
     }
 </script>
 @endpush
