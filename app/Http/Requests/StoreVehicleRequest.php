@@ -32,12 +32,38 @@ class StoreVehicleRequest extends FormRequest
             'brand' => ['required', 'string', 'max:50'],
             'year' => ['required', 'integer', 'min:2010', 'max:2035'],
             'capacity' => ['required', 'integer', 'min:1', 'max:30'],
-            'current_odometer' => ['required', 'integer', 'min:0'],
-            'last_service_odometer' => ['nullable', 'integer', 'min:0'],
+            'current_odometer' => ['required', 'integer', 'min:0', 'max:4294967295'],
+            'last_service_odometer' => ['nullable', 'integer', 'min:0', 'max:4294967295', 'lte:current_odometer'],
             'service_interval_km' => ['nullable', 'integer', 'min:1000', 'max:100000'],
             'stnk_expiry' => ['nullable', 'date'],
             'kir_expiry' => ['nullable', 'date'],
             'insurance_expiry' => ['nullable', 'date'],
         ];
+    }
+
+    /**
+     * Mengarahkan kembali ke tab Master Armada & Pengemudi (#vehicles) apabila validasi gagal.
+     *
+     * @return string
+     */
+    protected function getRedirectUrl(): string
+    {
+        $url = parent::getRedirectUrl();
+        $parts = parse_url($url);
+        $base = strtok($url, '#') ?: $url;
+
+        if (is_array($parts)) {
+            $query = [];
+            if (! empty($parts['query'])) {
+                parse_str($parts['query'], $query);
+                unset($query['tab']);
+            }
+            $prefix = (! empty($parts['scheme']) && ! empty($parts['host']))
+                ? $parts['scheme'].'://'.$parts['host'].(isset($parts['port']) ? ':'.$parts['port'] : '')
+                : '';
+            $base = $prefix.($parts['path'] ?? '').($query !== [] ? '?'.http_build_query($query) : '');
+        }
+
+        return $base.'#vehicles';
     }
 }

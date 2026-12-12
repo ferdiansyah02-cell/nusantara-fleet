@@ -147,18 +147,18 @@ class BookingService
             );
         }
 
-        $startMinutes = ($startTime->hour * 60) + $startTime->minute;
-        $endMinutes = ($endTime->hour * 60) + $endTime->minute;
-        $minOperational = self::OPERATIONAL_START_HOUR * 60;
-        $maxOperational = self::OPERATIONAL_END_HOUR * 60;
+        $startSeconds = ($startTime->hour * 3600) + ($startTime->minute * 60) + $startTime->second;
+        $endSeconds = ($endTime->hour * 3600) + ($endTime->minute * 60) + $endTime->second;
+        $minOperational = self::OPERATIONAL_START_HOUR * 3600;
+        $maxOperational = self::OPERATIONAL_END_HOUR * 3600;
 
-        if ($startMinutes < $minOperational || $startMinutes >= $maxOperational) {
+        if ($startSeconds < $minOperational || $startSeconds >= $maxOperational) {
             throw new BookingDomainException(
                 'Jam pengambilan kendaraan harus berada dalam jam operasional (07:00 - 20:00).'
             );
         }
 
-        if ($endMinutes < $minOperational || $endMinutes > $maxOperational) {
+        if ($endSeconds < $minOperational || $endSeconds > $maxOperational) {
             throw new BookingDomainException(
                 'Jam pengembalian kendaraan harus berada dalam jam operasional (07:00 - 20:00).'
             );
@@ -216,6 +216,7 @@ class BookingService
         $drivers = Driver::query()
             ->with(['user', 'branch'])
             ->where('status', '!=', Driver::STATUS_INACTIVE)
+            ->whereHas('user', fn ($q) => $q->where('is_active', true))
             ->when($branchId !== null, fn ($q) => $q->where('branch_id', $branchId))
             ->whereDate('license_expiry', '>=', $endTime->toDateString())
             ->whereDoesntHave('bookings', function ($query) use ($startTime, $endTime): void {
@@ -223,6 +224,8 @@ class BookingService
                     ->where('start_time', '<', $endTime)
                     ->where('end_time', '>', $startTime);
             })
+            ->orderBy('license_type')
+            ->orderBy('id')
             ->get();
 
         if ($vehicleType !== null) {
@@ -304,14 +307,15 @@ class BookingService
                     ->lockForUpdate()
                     ->first();
 
-                if (! $driver || $driver->status === Driver::STATUS_INACTIVE) {
+                if (! $driver || $driver->status === Driver::STATUS_INACTIVE || ! $driver->user || ! $driver->user->is_active) {
                     throw new BookingDomainException('Pengemudi tidak ditemukan atau berstatus tidak aktif.');
                 }
 
+                $targetBranchId = $vehicle->branch_id ?? (! $employee->isSuperAdmin() ? $employee->branch_id : null);
                 if (
-                    $vehicle->branch_id !== null
+                    $targetBranchId !== null
                     && $driver->branch_id !== null
-                    && $vehicle->branch_id !== $driver->branch_id
+                    && $targetBranchId !== $driver->branch_id
                 ) {
                     throw new BookingDomainException('Pengemudi harus berasal dari cabang yang sama dengan kendaraan.');
                 }
@@ -342,9 +346,7 @@ class BookingService
                     );
                 }
 
-                if ($driverName === '') {
-                    $driverName = $driver->user?->name ?? 'Pengemudi Pool';
-                }
+                $driverName = $driver->user->name ?: 'Pengemudi Pool';
             }
 
             if ($driverName === '') {
@@ -558,10 +560,10 @@ class BookingService
         $this->assertBranchAdminAuthority($booking->branch_id, $admin);
 
         $updated = DB::transaction(function () use ($booking, $admin, $notes): Booking {
-            Vehicle::query()->where('id', $booking->vehicle_id)->lockForUpdate()->firstOrFail();
-            if ($booking->driver_id !== null) {
-                Driver::query()->where('id', $booking->driver_id)->lockForUpdate()->first();
-            }
+            $vehicle = Vehicle::query()->where('id', $booking->vehicle_id)->lockForUpdate()->firstOrFail();
+            $driver = $booking->driver_id !== null
+                ? Driver::query()->with('user')->where('id', $booking->driver_id)->lockForUpdate()->first()
+                : null;
             $locked = Booking::query()->where('id', $booking->id)->lockForUpdate()->firstOrFail();
 
             if ($locked->status === Booking::STATUS_PENDING_HEAD_APPROVAL) {
@@ -572,6 +574,12 @@ class BookingService
 
             if (! in_array($locked->status, [Booking::STATUS_PENDING, Booking::STATUS_PENDING_ADMIN_APPROVAL], true)) {
                 throw new BookingDomainException('Hanya pengajuan berstatus pending yang dapat disetujui.');
+            }
+
+            if ($vehicle->status !== Vehicle::STATUS_AVAILABLE) {
+                throw new BookingDomainException(
+                    "Tidak dapat menyetujui: kendaraan sedang berstatus {$vehicle->status}."
+                );
             }
 
             $vehicleConflict = Booking::query()
@@ -587,6 +595,31 @@ class BookingService
             }
 
             if ($locked->driver_id !== null) {
+                if (! $driver || $driver->status === Driver::STATUS_INACTIVE || ! $driver->user || ! $driver->user->is_active) {
+                    throw new BookingDomainException('Tidak dapat menyetujui: pengemudi pool sudah tidak aktif.');
+                }
+
+                if (
+                    $vehicle->branch_id !== null
+                    && $driver->branch_id !== null
+                    && $vehicle->branch_id !== $driver->branch_id
+                ) {
+                    throw new BookingDomainException('Tidak dapat menyetujui: pengemudi berasal dari cabang yang berbeda.');
+                }
+
+                if (! $driver->license_expiry || $driver->license_expiry->copy()->endOfDay()->lt($locked->end_time)) {
+                    throw new BookingDomainException(
+                        'Tidak dapat menyetujui: SIM pengemudi kedaluwarsa sebelum jadwal peminjaman berakhir.'
+                    );
+                }
+
+                if (! $this->isDriverLicenseCompatible($driver->license_type, $vehicle->type)) {
+                    $minLicense = $this->requiredMinimumLicenseForVehicleType($vehicle->type);
+                    throw new BookingDomainException(
+                        "Tidak dapat menyetujui: golongan SIM pengemudi ({$driver->license_type}) tidak memenuhi syarat minimal ({$minLicense})."
+                    );
+                }
+
                 $driverConflict = Booking::query()
                     ->where('driver_id', $locked->driver_id)
                     ->where('id', '!=', $locked->id)
@@ -743,7 +776,7 @@ class BookingService
                 throw new BookingDomainException('Transaksi ini tidak menggunakan pengemudi pool.');
             }
 
-            $driver = Driver::query()->where('id', $locked->driver_id)->lockForUpdate()->firstOrFail();
+            $driver = Driver::query()->with('user')->where('id', $locked->driver_id)->lockForUpdate()->firstOrFail();
 
             if ($driver->user_id !== $driverUser->id) {
                 throw new BookingDomainException('Anda hanya dapat melakukan check-out pada jadwal penugasan Anda sendiri.');
@@ -755,6 +788,42 @@ class BookingService
 
             if ($locked->checkoutLog !== null) {
                 throw new BookingDomainException('Perjalanan ini sudah melakukan check-out sebelumnya.');
+            }
+
+            if ($vehicle->status !== Vehicle::STATUS_AVAILABLE) {
+                throw new BookingDomainException(
+                    "Kendaraan tidak dapat di-check-out karena berstatus {$vehicle->status}."
+                );
+            }
+
+            if ($driver->status === Driver::STATUS_INACTIVE || ! $driver->user || ! $driver->user->is_active) {
+                throw new BookingDomainException('Profil pengemudi sedang tidak aktif.');
+            }
+
+            if ($driver->status === Driver::STATUS_ON_DUTY) {
+                throw new BookingDomainException('Anda masih memiliki perjalanan aktif yang belum di-check-in.');
+            }
+
+            if (! $driver->license_expiry || $driver->license_expiry->copy()->endOfDay()->lt(Carbon::now())) {
+                throw new BookingDomainException('SIM pengemudi telah kedaluwarsa dan tidak dapat melakukan check-out.');
+            }
+
+            if (! $this->isDriverLicenseCompatible($driver->license_type, $vehicle->type)) {
+                $minLicense = $this->requiredMinimumLicenseForVehicleType($vehicle->type);
+                throw new BookingDomainException(
+                    "Golongan SIM pengemudi ({$driver->license_type}) tidak memenuhi syarat minimal ({$minLicense}) untuk jenis kendaraan {$vehicle->type}."
+                );
+            }
+
+            $vehicleOnOtherTrip = Booking::query()
+                ->where('vehicle_id', $vehicle->id)
+                ->where('id', '!=', $locked->id)
+                ->where('status', Booking::STATUS_APPROVED)
+                ->whereHas('checkoutLog')
+                ->exists();
+
+            if ($vehicleOnOtherTrip) {
+                throw new BookingDomainException('Kendaraan sedang digunakan pada perjalanan lain yang belum dikembalikan.');
             }
 
             $startOdometer = (int) $payload['start_odometer'];
@@ -833,13 +902,24 @@ class BookingService
             $locked->update(['status' => Booking::STATUS_COMPLETED]);
 
             $vehicle->update([
-                'current_odometer' => $endOdometer,
+                'current_odometer' => max((int) $vehicle->current_odometer, $endOdometer),
                 'status' => $payload['condition_status'] === 'major_damage'
                     ? Vehicle::STATUS_MAINTENANCE
                     : $vehicle->status,
             ]);
 
-            $driver->update(['status' => Driver::STATUS_AVAILABLE]);
+            if ($driver->status === Driver::STATUS_ON_DUTY) {
+                $hasOtherActiveTrip = Booking::query()
+                    ->where('driver_id', $driver->id)
+                    ->where('id', '!=', $locked->id)
+                    ->where('status', Booking::STATUS_APPROVED)
+                    ->whereHas('checkoutLog')
+                    ->exists();
+
+                if (! $hasOtherActiveTrip) {
+                    $driver->update(['status' => Driver::STATUS_AVAILABLE]);
+                }
+            }
 
             return VehicleLog::create([
                 'vehicle_id' => $vehicle->id,
@@ -907,17 +987,26 @@ class BookingService
             $locked->update(['status' => Booking::STATUS_COMPLETED]);
 
             $vehicle->update([
-                'current_odometer' => $endOdometer,
+                'current_odometer' => max((int) $vehicle->current_odometer, $endOdometer),
                 'status' => $payload['condition_status'] === 'major_damage'
                     ? Vehicle::STATUS_MAINTENANCE
                     : $vehicle->status,
             ]);
 
             if ($locked->driver_id !== null) {
-                Driver::query()
-                    ->where('id', $locked->driver_id)
-                    ->where('status', Driver::STATUS_ON_DUTY)
-                    ->update(['status' => Driver::STATUS_AVAILABLE]);
+                $driver = Driver::query()->where('id', $locked->driver_id)->lockForUpdate()->first();
+                if ($driver && $driver->status === Driver::STATUS_ON_DUTY) {
+                    $hasOtherActiveTrip = Booking::query()
+                        ->where('driver_id', $locked->driver_id)
+                        ->where('id', '!=', $locked->id)
+                        ->where('status', Booking::STATUS_APPROVED)
+                        ->whereHas('checkoutLog')
+                        ->exists();
+
+                    if (! $hasOtherActiveTrip) {
+                        $driver->update(['status' => Driver::STATUS_AVAILABLE]);
+                    }
+                }
             }
 
             return VehicleLog::create([
@@ -973,6 +1062,9 @@ class BookingService
                 );
             }
 
+            $previousOdometer = (int) $lockedVehicle->current_odometer;
+            $nextOdometer = max($previousOdometer, $serviceOdometer);
+
             $record = MaintenanceRecord::create([
                 'vehicle_id' => $lockedVehicle->id,
                 'service_date' => $payload['service_date'],
@@ -984,7 +1076,7 @@ class BookingService
 
             $lockedVehicle->update([
                 'last_service_odometer' => $serviceOdometer,
-                'current_odometer' => max((int) $lockedVehicle->current_odometer, $serviceOdometer),
+                'current_odometer' => $nextOdometer,
                 'status' => ! empty($payload['restore_available'])
                     ? Vehicle::STATUS_AVAILABLE
                     : $lockedVehicle->status,
@@ -995,8 +1087,8 @@ class BookingService
                 'booking_id' => null,
                 'recorded_by' => $admin->id,
                 'log_type' => 'maintenance',
-                'odometer_start' => $lockedVehicle->current_odometer,
-                'odometer_end' => max((int) $lockedVehicle->current_odometer, $serviceOdometer),
+                'odometer_start' => $previousOdometer,
+                'odometer_end' => $nextOdometer,
                 'distance_km' => 0,
                 'notes' => 'Servis berkala: '.$payload['description'],
                 'logged_at' => Carbon::now(),
