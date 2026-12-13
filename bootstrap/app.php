@@ -7,6 +7,7 @@ use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Http\Request;
 use Illuminate\Session\TokenMismatchException;
+use Illuminate\Support\Facades\Auth;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 
 return Application::configure(basePath: dirname(__DIR__))
@@ -19,6 +20,16 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->trustProxies(at: '*');
         $middleware->redirectUsersTo(function (Request $request): string {
             $user = $request->user();
+
+            if ($user && ! $user->is_active) {
+                Auth::logout();
+                if ($request->hasSession()) {
+                    $request->session()->invalidate();
+                    $request->session()->regenerateToken();
+                }
+
+                return route('login');
+            }
 
             return $user ? $user->portalRoute() : route('login');
         });
@@ -35,6 +46,13 @@ return Application::configure(basePath: dirname(__DIR__))
                 return response()->json([
                     'message' => 'Sesi halaman telah kedaluwarsa. Silakan muat ulang halaman.',
                 ], 419);
+            }
+
+            $user = $request->user();
+            if ($user && $user->is_active) {
+                return redirect()
+                    ->to($user->portalRoute())
+                    ->withErrors(['session' => 'Sesi formulir telah kedaluwarsa. Silakan ulangi aksi Anda.']);
             }
 
             return redirect()

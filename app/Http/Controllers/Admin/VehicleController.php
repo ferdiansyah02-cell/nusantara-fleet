@@ -59,7 +59,7 @@ class VehicleController extends Controller
     public function updateStatus(UpdateVehicleStatusRequest $request, Vehicle $vehicle): RedirectResponse
     {
         $user = $request->user();
-        if (! $user->isSuperAdmin() && $user->branch_id !== null && $vehicle->branch_id !== null && $user->branch_id !== $vehicle->branch_id) {
+        if (! $user->isSuperAdmin() && $user->branch_id !== null && $vehicle->branch_id !== null && (int) $user->branch_id !== (int) $vehicle->branch_id) {
             abort(403, 'Anda tidak berwenang mengubah status armada cabang lain.');
         }
 

@@ -78,9 +78,12 @@
         }
         // Tidak menonaktifkan tombol secara langsung agar name/value submitter tetap terkirim
         setTimeout(function () {
-            form.querySelectorAll('button[type="submit"]').forEach(function (b) { b.disabled = true; });
+            form.querySelectorAll('button[type="submit"], button:not([type])').forEach(function (b) { b.disabled = true; });
         }, 0);
-        if (form.method.toLowerCase() !== 'dialog' && form.target !== '_blank') startProgress();
+        if (form.method.toLowerCase() !== 'dialog' && form.target !== '_blank') {
+            saveActiveTabForRedirect(form);
+            startProgress();
+        }
     }, false);
 
     // Pulihkan status saat pengguna kembali via tombol Back (bfcache)
@@ -158,6 +161,7 @@
         m.setAttribute('aria-hidden', 'true');
         if (!doc.querySelector('.modal.is-open')) doc.body.classList.remove('modal-open');
         if (lastFocus && lastFocus.focus) lastFocus.focus();
+        lastFocus = null;
     }
 
     doc.addEventListener('click', function (e) {
@@ -171,30 +175,48 @@
     /* ------------------------------------------------------------ */
     /* 5. Dropdown                                                    */
     /* ------------------------------------------------------------ */
+    function closeDropdown(dd) {
+        dd.classList.remove('is-open');
+        var btn = dd.querySelector('[data-dropdown-toggle]');
+        if (btn) btn.setAttribute('aria-expanded', 'false');
+    }
+
     doc.addEventListener('click', function (e) {
         var toggle = e.target.closest('[data-dropdown-toggle]');
         var openOnes = doc.querySelectorAll('.dropdown.is-open');
         if (toggle) {
             var dd = toggle.closest('.dropdown');
             var wasOpen = dd.classList.contains('is-open');
-            openOnes.forEach(function (d) { d.classList.remove('is-open'); });
-            if (!wasOpen) dd.classList.add('is-open');
-            toggle.setAttribute('aria-expanded', String(!wasOpen));
+            openOnes.forEach(closeDropdown);
+            if (!wasOpen) {
+                dd.classList.add('is-open');
+                toggle.setAttribute('aria-expanded', 'true');
+            }
             return;
         }
-        openOnes.forEach(function (d) { if (!d.contains(e.target)) d.classList.remove('is-open'); });
+        openOnes.forEach(function (d) { if (!d.contains(e.target)) closeDropdown(d); });
     });
 
     doc.addEventListener('keydown', function (e) {
         if (e.key !== 'Escape') return;
         var m = doc.querySelector('.modal.is-open');
         if (m) { closeModal(m); return; }
-        doc.querySelectorAll('.dropdown.is-open').forEach(function (d) { d.classList.remove('is-open'); });
+        doc.querySelectorAll('.dropdown.is-open').forEach(closeDropdown);
     });
 
     /* ------------------------------------------------------------ */
-    /* 6. Tabs (state disimpan di URL hash agar tetap setelah redirect) */
+    /* 6. Tabs (state disimpan di URL hash & dipulihkan pasca-redirect) */
     /* ------------------------------------------------------------ */
+    function saveActiveTabForRedirect(form) {
+        var action = form.getAttribute('action') || '';
+        if (action.slice(-7) === '/logout') return;
+        var activeTab = doc.querySelector('[data-tab-group] [data-tab].is-active');
+        if (!activeTab) return;
+        try {
+            sessionStorage.setItem('nf:tab:' + location.pathname, activeTab.dataset.tab);
+        } catch (err) {}
+    }
+
     function activateTab(group, name, updateHash) {
         var tabs = doc.querySelectorAll('[data-tab-group="' + group + '"] [data-tab]');
         var found = false;
@@ -224,8 +246,18 @@
 
     function restoreTabsFromHash() {
         var hash = location.hash.replace('#', '');
-        if (!hash) return;
-        doc.querySelectorAll('[data-tab-group]').forEach(function (g) { activateTab(g.dataset.tabGroup, hash, false); });
+        var stored = '';
+        try {
+            var key = 'nf:tab:' + location.pathname;
+            stored = sessionStorage.getItem(key) || '';
+            sessionStorage.removeItem(key);
+        } catch (err) {}
+
+        var target = hash || stored;
+        if (!target) return;
+        doc.querySelectorAll('[data-tab-group]').forEach(function (g) {
+            activateTab(g.dataset.tabGroup, target, !hash && !!stored);
+        });
     }
 
     /* ------------------------------------------------------------ */
@@ -238,8 +270,9 @@
         var allowed = seg && seg.dataset.filter !== 'all' ? seg.dataset.filter.split(',') : null;
         var search = doc.querySelector('[data-search-table="' + tableId + '"]');
         var q = search ? search.value.trim().toLowerCase() : '';
+        var rows = table.querySelectorAll('tbody tr[data-status], tbody tr[data-row]');
         var visible = 0;
-        table.querySelectorAll('tbody tr[data-status], tbody tr[data-row]').forEach(function (row) {
+        rows.forEach(function (row) {
             var okStatus = !allowed || allowed.indexOf(row.dataset.status) !== -1;
             var okSearch = !q || row.textContent.toLowerCase().indexOf(q) !== -1;
             var show = okStatus && okSearch;
@@ -247,7 +280,7 @@
             if (show) visible++;
         });
         var empty = table.querySelector('[data-filter-empty]');
-        if (empty) empty.hidden = visible !== 0;
+        if (empty) empty.hidden = visible !== 0 || rows.length === 0;
     }
 
     doc.addEventListener('click', function (e) {
@@ -303,8 +336,18 @@
     }
 
     /* ------------------------------------------------------------ */
-    /* 10. Init                                                       */
+    /* 10. Public API & Init                                          */
     /* ------------------------------------------------------------ */
+    window.NF = {
+        openModal: openModal,
+        closeModal: closeModal,
+        activateTab: activateTab,
+        loadScript: loadScript,
+        applyTableFilters: applyTableFilters,
+        startProgress: startProgress,
+        stopProgress: stopProgress
+    };
+
     function init() {
         restoreTabsFromHash();
         doc.querySelectorAll('[data-collapsible]').forEach(function (p) {
@@ -316,14 +359,4 @@
     }
 
     if (doc.readyState === 'loading') doc.addEventListener('DOMContentLoaded', init); else init();
-
-    window.NF = {
-        openModal: openModal,
-        closeModal: closeModal,
-        activateTab: activateTab,
-        loadScript: loadScript,
-        applyTableFilters: applyTableFilters,
-        startProgress: startProgress,
-        stopProgress: stopProgress
-    };
 })();

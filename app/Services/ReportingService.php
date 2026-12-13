@@ -122,7 +122,7 @@ class ReportingService
 
         return $divisions->map(function (Division $division): array {
             $totalMinutes = $division->bookings->sum(
-                fn (Booking $b): int => (int) $b->start_time->diffInMinutes($b->end_time)
+                fn (Booking $b): int => (int) max(0, $b->start_time->diffInMinutes($b->end_time))
             );
             $totalDistance = $division->bookings->sum(
                 fn (Booking $b): int => (int) ($b->returnLog?->distance_km ?? 0)
@@ -192,7 +192,7 @@ class ReportingService
                 $effectiveStart = $booking->start_time->gt($monthStart) ? $booking->start_time : $monthStart;
                 $effectiveEnd = $booking->end_time->lt($monthEnd) ? $booking->end_time : $monthEnd;
 
-                return (int) $effectiveStart->diffInMinutes($effectiveEnd);
+                return (int) max(0, $effectiveStart->diffInMinutes($effectiveEnd));
             });
 
             $usedHours = round($totalMinutes / 60, 2);
@@ -348,7 +348,13 @@ class ReportingService
     {
         $str = (string) $value;
 
-        if ($str !== '' && in_array($str[0], ['=', '+', '-', '@', "\t", "\r"], true)) {
+        if (
+            $str !== ''
+            && (
+                in_array($str[0], ['=', '+', '-', '@', "\t", "\r", "\n"], true)
+                || preg_match('/^\s*[=+\-@]/', $str) === 1
+            )
+        ) {
             return "'".$str;
         }
 
