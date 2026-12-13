@@ -174,7 +174,10 @@
 
     document.getElementById('togglePasswordBtn')?.addEventListener('click', function () {
         var input = document.getElementById('passwordInput');
-        input.type = input.type === 'password' ? 'text' : 'password';
+        var showing = input.type === 'password';
+        input.type = showing ? 'text' : 'password';
+        this.setAttribute('aria-pressed', showing ? 'true' : 'false');
+        this.setAttribute('aria-label', showing ? 'Sembunyikan kata sandi' : 'Tampilkan kata sandi');
     });
 </script>
 @endpush

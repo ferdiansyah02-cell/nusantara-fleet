@@ -11,6 +11,7 @@ use Carbon\Carbon;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
+use Throwable;
 
 class BookingController extends Controller
 {
@@ -35,13 +36,17 @@ class BookingController extends Controller
         $availableDrivers = collect();
         $requiresHeadApproval = false;
         $availabilityError = null;
-        $startTime = $request->query('start_time');
-        $endTime = $request->query('end_time');
+        $rawStart = $request->query('start_time', $request->old('start_time'));
+        $rawEnd = $request->query('end_time', $request->old('end_time'));
+        $startTime = is_scalar($rawStart) ? trim((string) $rawStart) : '';
+        $endTime = is_scalar($rawEnd) ? trim((string) $rawEnd) : '';
 
-        if ($startTime && $endTime) {
+        if ($startTime !== '' && $endTime !== '') {
             try {
                 $parsedStart = Carbon::parse($startTime);
                 $parsedEnd = Carbon::parse($endTime);
+                $startTime = $parsedStart->format('Y-m-d\TH:i');
+                $endTime = $parsedEnd->format('Y-m-d\TH:i');
                 $availableVehicles = $this->bookingService->getAvailableVehicles(
                     $parsedStart,
                     $parsedEnd,
@@ -58,6 +63,8 @@ class BookingController extends Controller
                 );
             } catch (BookingDomainException $e) {
                 $availabilityError = $e->getMessage();
+            } catch (Throwable) {
+                $availabilityError = 'Format tanggal atau jam pencarian tidak valid.';
             }
         }
 
@@ -122,7 +129,18 @@ class BookingController extends Controller
                 ->route('employee.bookings.index')
                 ->with('success', "Pengajuan {$booking->booking_code} berhasil dikirim dan {$stageInfo}.");
         } catch (BookingDomainException $e) {
-            return back()->withInput()->withErrors(['booking' => $e->getMessage()]);
+            $previousUrl = (string) url()->previous();
+            if (str_contains($previousUrl, '/employee/bookings')) {
+                return back()->withInput()->withErrors(['booking' => $e->getMessage()]);
+            }
+
+            return redirect()
+                ->route('employee.bookings.index', array_filter(
+                    $request->only(['start_time', 'end_time']),
+                    static fn ($value): bool => is_string($value) && trim($value) !== ''
+                ))
+                ->withInput()
+                ->withErrors(['booking' => $e->getMessage()]);
         }
     }
 

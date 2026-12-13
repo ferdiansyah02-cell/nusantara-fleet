@@ -73,9 +73,11 @@ class EnsureSessionsTableExists
 
         if (! self::$schemaUpgraded && ! app()->environment('testing')) {
             try {
-                app(SchemaAutoUpgradeService::class)->ensureUpgraded();
-                self::$schemaUpgraded = true;
-                BootstrapState::markReady('schema');
+                if (app(SchemaAutoUpgradeService::class)->ensureUpgraded()) {
+                    self::$schemaUpgraded = true;
+                    BootstrapState::markReady('schema');
+                    BootstrapState::markReady('seeded');
+                }
             } catch (Throwable) {
                 // Abaikan bila koneksi database belum siap pada request awal
             }

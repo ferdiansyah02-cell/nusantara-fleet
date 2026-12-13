@@ -4,33 +4,60 @@
 // cache 1 tahun (Browser + Vercel Edge CDN) sehingga tidak membebani PHP maupun memicu
 // download file public/index.php dari directive handle:filesystem.
 $requestPath = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/';
-if (str_starts_with($requestPath, '/assets/')) {
-    $assetsRoot = realpath(__DIR__ . '/../public/assets');
-    $relativePath = ltrim(substr($requestPath, strlen('/assets/')), '/');
-    $targetFile = $assetsRoot ? realpath($assetsRoot . DIRECTORY_SEPARATOR . $relativePath) : false;
+$decodedPath = rawurldecode($requestPath);
+$requestMethod = strtoupper($_SERVER['REQUEST_METHOD'] ?? 'GET');
 
-    if ($targetFile !== false && $assetsRoot !== false && str_starts_with($targetFile, $assetsRoot . DIRECTORY_SEPARATOR) && is_file($targetFile)) {
-        $ext = strtolower(pathinfo($targetFile, PATHINFO_EXTENSION));
-        $mimeTypes = [
-            'css' => 'text/css; charset=utf-8',
-            'js' => 'application/javascript; charset=utf-8',
-            'svg' => 'image/svg+xml',
-            'png' => 'image/png',
-            'jpg' => 'image/jpeg',
-            'jpeg' => 'image/jpeg',
-            'webp' => 'image/webp',
-            'ico' => 'image/x-icon',
-            'woff2' => 'font/woff2',
-        ];
+if ($decodedPath === '/favicon.ico' && ! is_file(__DIR__.'/../public/favicon.ico')) {
+    http_response_code(204);
+    exit;
+}
 
-        header('Content-Type: ' . ($mimeTypes[$ext] ?? 'application/octet-stream'));
-        header('Cache-Control: public, max-age=31536000, immutable');
-        header('CDN-Cache-Control: public, max-age=31536000, immutable');
-        header('Vercel-CDN-Cache-Control: public, max-age=31536000, immutable');
-        header('Content-Length: ' . (string) filesize($targetFile));
-        readfile($targetFile);
-        exit;
+if (str_starts_with($decodedPath, '/assets/')) {
+    $assetsRoot = realpath(__DIR__.'/../public/assets');
+    $relativePath = ltrim(substr($decodedPath, strlen('/assets/')), '/');
+
+    if (
+        $relativePath !== ''
+        && ! str_contains($relativePath, "\0")
+        && $assetsRoot !== false
+    ) {
+        $targetFile = realpath($assetsRoot.DIRECTORY_SEPARATOR.$relativePath);
+        if (
+            $targetFile !== false
+            && str_starts_with($targetFile, $assetsRoot.DIRECTORY_SEPARATOR)
+            && is_file($targetFile)
+        ) {
+            $ext = strtolower(pathinfo($targetFile, PATHINFO_EXTENSION));
+            $mimeTypes = [
+                'css' => 'text/css; charset=utf-8',
+                'js' => 'application/javascript; charset=utf-8',
+                'svg' => 'image/svg+xml',
+                'png' => 'image/png',
+                'jpg' => 'image/jpeg',
+                'jpeg' => 'image/jpeg',
+                'webp' => 'image/webp',
+                'ico' => 'image/x-icon',
+                'woff2' => 'font/woff2',
+            ];
+
+            header('Content-Type: '.($mimeTypes[$ext] ?? 'application/octet-stream'));
+            header('Cache-Control: public, max-age=31536000, immutable');
+            header('CDN-Cache-Control: public, max-age=31536000, immutable');
+            header('Vercel-CDN-Cache-Control: public, max-age=31536000, immutable');
+            header('Content-Length: '.(string) filesize($targetFile));
+            if ($requestMethod !== 'HEAD') {
+                readfile($targetFile);
+            }
+            exit;
+        }
     }
+
+    http_response_code(404);
+    header('Content-Type: text/plain; charset=utf-8');
+    if ($requestMethod !== 'HEAD') {
+        echo 'Asset not found.';
+    }
+    exit;
 }
 
 // Pastikan folder kompilasi Blade tersedia di /tmp (filesystem Vercel bersifat read-only)
