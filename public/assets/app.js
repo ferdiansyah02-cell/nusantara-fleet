@@ -70,6 +70,25 @@
         if (form.dataset.submitting === '1') { e.preventDefault(); return; }
         form.dataset.submitting = '1';
 
+        try {
+            var panel = form.closest('[data-tab-panel][data-tab-panel-group]');
+            if (panel) {
+                sessionStorage.setItem('nf:pendingTab:' + location.pathname, JSON.stringify({
+                    group: panel.dataset.tabPanelGroup,
+                    name: panel.dataset.tabPanel
+                }));
+            } else if (form.method.toLowerCase() === 'get') {
+                var activeTab = doc.querySelector('[data-tab-group] [data-tab].is-active');
+                var activeGroup = activeTab && activeTab.closest('[data-tab-group]');
+                if (activeTab && activeGroup && location.hash) {
+                    sessionStorage.setItem('nf:pendingTab:' + location.pathname, JSON.stringify({
+                        group: activeGroup.dataset.tabGroup,
+                        name: activeTab.dataset.tab
+                    }));
+                }
+            }
+        } catch (err) {}
+
         var btn = e.submitter || form.querySelector('button[type="submit"], button:not([type])');
         if (btn && btn.dataset.noLoading === undefined) {
             btn.style.minWidth = btn.offsetWidth + 'px';
@@ -171,29 +190,35 @@
     /* ------------------------------------------------------------ */
     /* 5. Dropdown                                                    */
     /* ------------------------------------------------------------ */
+    function closeDropdownEl(d) {
+        d.classList.remove('is-open');
+        var btn = d.querySelector('[data-dropdown-toggle]');
+        if (btn) btn.setAttribute('aria-expanded', 'false');
+    }
+
     doc.addEventListener('click', function (e) {
         var toggle = e.target.closest('[data-dropdown-toggle]');
         var openOnes = doc.querySelectorAll('.dropdown.is-open');
         if (toggle) {
             var dd = toggle.closest('.dropdown');
             var wasOpen = dd.classList.contains('is-open');
-            openOnes.forEach(function (d) { d.classList.remove('is-open'); });
+            openOnes.forEach(closeDropdownEl);
             if (!wasOpen) dd.classList.add('is-open');
             toggle.setAttribute('aria-expanded', String(!wasOpen));
             return;
         }
-        openOnes.forEach(function (d) { if (!d.contains(e.target)) d.classList.remove('is-open'); });
+        openOnes.forEach(function (d) { if (!d.contains(e.target)) closeDropdownEl(d); });
     });
 
     doc.addEventListener('keydown', function (e) {
         if (e.key !== 'Escape') return;
         var m = doc.querySelector('.modal.is-open');
         if (m) { closeModal(m); return; }
-        doc.querySelectorAll('.dropdown.is-open').forEach(function (d) { d.classList.remove('is-open'); });
+        doc.querySelectorAll('.dropdown.is-open').forEach(closeDropdownEl);
     });
 
     /* ------------------------------------------------------------ */
-    /* 6. Tabs (state disimpan di URL hash agar tetap setelah redirect) */
+    /* 6. Tabs (state disimpan di URL hash & sessionStorage setelah redirect) */
     /* ------------------------------------------------------------ */
     function activateTab(group, name, updateHash) {
         var tabs = doc.querySelectorAll('[data-tab-group="' + group + '"] [data-tab]');
@@ -224,8 +249,26 @@
 
     function restoreTabsFromHash() {
         var hash = location.hash.replace('#', '');
-        if (!hash) return;
-        doc.querySelectorAll('[data-tab-group]').forEach(function (g) { activateTab(g.dataset.tabGroup, hash, false); });
+        var restoredFromHash = false;
+        if (hash) {
+            doc.querySelectorAll('[data-tab-group]').forEach(function (g) {
+                if (activateTab(g.dataset.tabGroup, hash, false)) restoredFromHash = true;
+            });
+        }
+
+        try {
+            var key = 'nf:pendingTab:' + location.pathname;
+            var raw = sessionStorage.getItem(key);
+            if (raw) {
+                sessionStorage.removeItem(key);
+                if (!restoredFromHash) {
+                    var pending = JSON.parse(raw);
+                    if (pending && pending.group && pending.name) {
+                        activateTab(pending.group, pending.name, true);
+                    }
+                }
+            }
+        } catch (err) {}
     }
 
     /* ------------------------------------------------------------ */
@@ -238,8 +281,9 @@
         var allowed = seg && seg.dataset.filter !== 'all' ? seg.dataset.filter.split(',') : null;
         var search = doc.querySelector('[data-search-table="' + tableId + '"]');
         var q = search ? search.value.trim().toLowerCase() : '';
+        var rows = table.querySelectorAll('tbody tr[data-status], tbody tr[data-row]');
         var visible = 0;
-        table.querySelectorAll('tbody tr[data-status], tbody tr[data-row]').forEach(function (row) {
+        rows.forEach(function (row) {
             var okStatus = !allowed || allowed.indexOf(row.dataset.status) !== -1;
             var okSearch = !q || row.textContent.toLowerCase().indexOf(q) !== -1;
             var show = okStatus && okSearch;
@@ -247,7 +291,7 @@
             if (show) visible++;
         });
         var empty = table.querySelector('[data-filter-empty]');
-        if (empty) empty.hidden = visible !== 0;
+        if (empty) empty.hidden = rows.length === 0 || visible !== 0;
     }
 
     doc.addEventListener('click', function (e) {

@@ -132,7 +132,10 @@
                                 </button>
                             </form>
                             <button type="button"
-                                    onclick="openHeadRejectModal('{{ route('division-head.approvals.reject', $booking) }}', '{{ $booking->booking_code }}', '{{ addslashes($booking->destination) }}')"
+                                    data-action="{{ route('division-head.approvals.reject', $booking) }}"
+                                    data-code="{{ $booking->booking_code }}"
+                                    data-destination="{{ $booking->destination }}"
+                                    onclick="openHeadRejectModal(this)"
                                     class="btn btn-danger-soft btn-sm">
                                 <i data-lucide="x" class="ic ic-xs"></i>
                                 Tolak
@@ -233,9 +236,9 @@
 
 @push('scripts')
 <script>
-    function openHeadRejectModal(actionUrl, code, destination) {
-        document.getElementById('headRejectForm').action = actionUrl;
-        document.getElementById('headRejectInfo').textContent = code + ' — Tujuan: ' + destination;
+    function openHeadRejectModal(btn) {
+        document.getElementById('headRejectForm').action = btn.dataset.action || '';
+        document.getElementById('headRejectInfo').textContent = (btn.dataset.code || '') + ' — Tujuan: ' + (btn.dataset.destination || '');
         window.NF.openModal('headRejectModal');
     }
 </script>

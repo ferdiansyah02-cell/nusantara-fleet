@@ -58,6 +58,8 @@ class BookingController extends Controller
                 );
             } catch (BookingDomainException $e) {
                 $availabilityError = $e->getMessage();
+            } catch (\Throwable) {
+                $availabilityError = 'Format tanggal dan jam pencarian tidak valid.';
             }
         }
 
