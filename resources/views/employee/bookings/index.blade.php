@@ -131,6 +131,7 @@
                     @php $isSelected = old('vehicle_id') ? (int) old('vehicle_id') === $vehicle->id : $index === 0; @endphp
                     <button type="button"
                             data-vehicle-id="{{ $vehicle->id }}"
+                            data-vehicle-type="{{ $vehicle->type }}"
                             onclick="selectVehicleCard({{ $vehicle->id }})"
                             class="select-card vehicle-card {{ $isSelected ? 'is-selected' : '' }}">
                         <div class="row between">
@@ -168,7 +169,7 @@
                                 <label for="vehicleSelect" class="label">Kendaraan Terpilih</label>
                                 <select id="vehicleSelect" name="vehicle_id" required onchange="selectVehicleCard(this.value)" class="select">
                                     @foreach($availableVehicles as $vehicle)
-                                        <option value="{{ $vehicle->id }}" @selected(old('vehicle_id') == $vehicle->id)>
+                                        <option value="{{ $vehicle->id }}" data-vehicle-type="{{ $vehicle->type }}" @selected(old('vehicle_id') == $vehicle->id)>
                                             {{ $vehicle->plate_number }} — {{ $vehicle->name }} ({{ $vehicle->type === 'mobil_dinas' ? 'Mobil Dinas' : 'Van Logistik' }})
                                         </option>
                                     @endforeach
@@ -180,7 +181,7 @@
                                 <select id="driverPoolSelect" name="driver_id" onchange="onDriverPoolChange(this)" class="select">
                                     <option value="">-- Kemudikan Sendiri (Self-Drive) --</option>
                                     @foreach($availableDrivers as $drv)
-                                        <option value="{{ $drv->id }}" data-driver-name="{{ $drv->user?->name }}" @selected(old('driver_id') == $drv->id)>
+                                        <option value="{{ $drv->id }}" data-driver-name="{{ $drv->user?->name }}" data-license-type="{{ $drv->license_type }}" @selected(old('driver_id') == $drv->id)>
                                             {{ $drv->user?->name }} — {{ $drv->license_type }} (s.d. {{ $drv->license_expiry->format('d M Y') }})
                                         </option>
                                     @endforeach
@@ -189,7 +190,7 @@
 
                             <div class="field">
                                 <label for="driverNameInput" class="label">Nama Pengemudi</label>
-                                <input id="driverNameInput" type="text" name="driver_name" value="{{ old('driver_name', $user->name) }}" required class="input">
+                                <input id="driverNameInput" type="text" name="driver_name" value="{{ old('driver_name', $user->name) }}" data-self-name="{{ $user->name }}" required class="input">
                             </div>
 
                             <div class="field">
@@ -355,21 +356,51 @@
         document.getElementById('searchEnd').value = fmt(dEnd) + 'T' + endHM;
     }
 
+    function syncDriverLicenseCompatibility() {
+        var vehicleSelect = document.getElementById('vehicleSelect');
+        var driverSelect = document.getElementById('driverPoolSelect');
+        if (!vehicleSelect || !driverSelect) return;
+
+        var selectedVehicleOpt = vehicleSelect.options[vehicleSelect.selectedIndex];
+        var vehicleType = selectedVehicleOpt ? selectedVehicleOpt.getAttribute('data-vehicle-type') : '';
+        var requiresB1 = vehicleType === 'van_logistik';
+
+        Array.prototype.forEach.call(driverSelect.options, function (opt) {
+            if (!opt.value) return;
+            var license = opt.getAttribute('data-license-type') || '';
+            var compatible = !requiresB1 || license === 'SIM_B1' || license === 'SIM_B2';
+            opt.disabled = !compatible;
+        });
+
+        var currentOpt = driverSelect.options[driverSelect.selectedIndex];
+        if (currentOpt && currentOpt.disabled) {
+            driverSelect.value = '';
+            onDriverPoolChange(driverSelect);
+        }
+    }
+
     function selectVehicleCard(id) {
         var select = document.getElementById('vehicleSelect');
         if (select) select.value = String(id);
         document.querySelectorAll('.vehicle-card').forEach(function (card) {
             card.classList.toggle('is-selected', card.dataset.vehicleId === String(id));
         });
+        syncDriverLicenseCompatibility();
     }
 
     function onDriverPoolChange(selectEl) {
         var opt = selectEl.options[selectEl.selectedIndex];
         var driverName = opt ? opt.getAttribute('data-driver-name') : '';
         var nameInput = document.getElementById('driverNameInput');
-        if (driverName && nameInput) {
+        if (!nameInput) return;
+
+        if (driverName) {
             nameInput.value = driverName;
+        } else if (!selectEl.value) {
+            nameInput.value = nameInput.getAttribute('data-self-name') || '';
         }
     }
+
+    document.addEventListener('DOMContentLoaded', syncDriverLicenseCompatibility);
 </script>
 @endpush
