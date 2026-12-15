@@ -119,6 +119,9 @@ class EnterpriseFleetServiceTest extends TestCase
         $this->assertSame("'+cmd|' /C calc'!A0", $this->reportingService->sanitizeCsvCell("+cmd|' /C calc'!A0"));
         $this->assertSame("'-10+20", $this->reportingService->sanitizeCsvCell('-10+20'));
         $this->assertSame("'@IMPORTXML()", $this->reportingService->sanitizeCsvCell('@IMPORTXML()'));
+        $this->assertSame("' =1+1", $this->reportingService->sanitizeCsvCell(' =1+1'));
+        $this->assertSame("'\n=1+1", $this->reportingService->sanitizeCsvCell("\n=1+1"));
+        $this->assertSame("'  -cmd", $this->reportingService->sanitizeCsvCell('  -cmd'));
         $this->assertSame('B 1021 NLG', $this->reportingService->sanitizeCsvCell('B 1021 NLG'));
     }
 }
