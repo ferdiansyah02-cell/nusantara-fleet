@@ -29,7 +29,7 @@ class StoreDriverRequest extends FormRequest
             'employee_code' => ['required', 'string', 'max:30', 'unique:users,employee_code'],
             'name' => ['required', 'string', 'max:120'],
             'email' => ['required', 'email', 'max:150', 'unique:users,email'],
-            'password' => ['nullable', 'string', 'min:6'],
+            'password' => ['nullable', 'string', 'min:6', 'max:255'],
             'phone' => ['nullable', 'string', 'max:25'],
             'license_number' => ['required', 'string', 'max:50', 'unique:drivers,license_number'],
             'license_type' => ['required', 'in:SIM_A,SIM_B1,SIM_B2'],

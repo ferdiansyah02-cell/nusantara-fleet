@@ -9,10 +9,21 @@ use App\Http\Controllers\Driver\TripController as DriverTripController;
 use App\Http\Controllers\Employee\BookingController;
 use App\Http\Controllers\NotificationController;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/', function (Request $request) {
     $user = $request->user();
+
+    if ($user && ! $user->is_active) {
+        Auth::logout();
+        $request->session()->invalidate();
+        $request->session()->regenerateToken();
+
+        return redirect()
+            ->route('login')
+            ->withErrors(['email' => 'Akun Anda tidak aktif. Silakan hubungi administrator.']);
+    }
 
     return $user
         ? redirect()->to($user->portalRoute())

@@ -19,6 +19,7 @@
         "APP_ROUTES_CACHE": "/tmp/routes.php",
         "APP_SERVICES_CACHE": "/tmp/services.php",
         "VIEW_COMPILED_PATH": "/tmp/views",
+        "APP_TIMEZONE": "Asia/Jakarta",
         "BCRYPT_ROUNDS": "10",
         "CACHE_STORE": "array",
         "LOG_CHANNEL": "stderr",
