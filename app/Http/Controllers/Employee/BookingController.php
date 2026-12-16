@@ -11,6 +11,7 @@ use Carbon\Carbon;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
+use Throwable;
 
 class BookingController extends Controller
 {
@@ -35,13 +36,25 @@ class BookingController extends Controller
         $availableDrivers = collect();
         $requiresHeadApproval = false;
         $availabilityError = null;
-        $startTime = $request->query('start_time');
-        $endTime = $request->query('end_time');
+        $rawStart = $request->query('start_time');
+        $rawEnd = $request->query('end_time');
 
-        if ($startTime && $endTime) {
+        if ($rawStart === null && $rawEnd === null) {
+            $rawStart = $request->old('start_time');
+            $rawEnd = $request->old('end_time');
+        }
+
+        $startTime = is_string($rawStart) ? trim($rawStart) : '';
+        $endTime = is_string($rawEnd) ? trim($rawEnd) : '';
+        $appTimezone = (string) config('app.timezone', 'Asia/Jakarta');
+
+        if ($startTime !== '' && $endTime !== '') {
             try {
-                $parsedStart = Carbon::parse($startTime);
-                $parsedEnd = Carbon::parse($endTime);
+                $parsedStart = Carbon::parse($startTime, $appTimezone)->setTimezone($appTimezone);
+                $parsedEnd = Carbon::parse($endTime, $appTimezone)->setTimezone($appTimezone);
+                $startTime = $parsedStart->format('Y-m-d\TH:i');
+                $endTime = $parsedEnd->format('Y-m-d\TH:i');
+
                 $availableVehicles = $this->bookingService->getAvailableVehicles(
                     $parsedStart,
                     $parsedEnd,
@@ -58,6 +71,8 @@ class BookingController extends Controller
                 );
             } catch (BookingDomainException $e) {
                 $availabilityError = $e->getMessage();
+            } catch (Throwable) {
+                $availabilityError = 'Format tanggal atau jam pencarian tidak valid.';
             }
         }
 

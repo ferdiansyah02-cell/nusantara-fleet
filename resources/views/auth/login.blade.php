@@ -98,7 +98,7 @@
                             <input id="passwordInput" type="password" name="password" required
                                    autocomplete="current-password"
                                    class="input" style="padding-right:38px" placeholder="Masukkan kata sandi">
-                            <button type="button" id="togglePasswordBtn" class="input-icon__action" aria-label="Tampilkan kata sandi">
+                            <button type="button" id="togglePasswordBtn" class="input-icon__action" aria-label="Tampilkan kata sandi" aria-pressed="false">
                                 <i data-lucide="eye" class="ic ic-sm"></i>
                             </button>
                         </div>
@@ -174,7 +174,11 @@
 
     document.getElementById('togglePasswordBtn')?.addEventListener('click', function () {
         var input = document.getElementById('passwordInput');
-        input.type = input.type === 'password' ? 'text' : 'password';
+        if (!input) return;
+        var revealing = input.type === 'password';
+        input.type = revealing ? 'text' : 'password';
+        this.setAttribute('aria-pressed', revealing ? 'true' : 'false');
+        this.setAttribute('aria-label', revealing ? 'Sembunyikan kata sandi' : 'Tampilkan kata sandi');
     });
 </script>
 @endpush

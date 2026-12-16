@@ -13,6 +13,7 @@
         }
     ],
     "env": {
+        "APP_TIMEZONE": "Asia/Jakarta",
         "APP_CONFIG_CACHE": "/tmp/config.php",
         "APP_EVENTS_CACHE": "/tmp/events.php",
         "APP_PACKAGES_CACHE": "/tmp/packages.php",
