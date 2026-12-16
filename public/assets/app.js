@@ -9,6 +9,11 @@
 
     var doc = document;
 
+    function closestEl(target, selector) {
+        var el = target && target.nodeType === 1 ? target : (target && target.parentElement);
+        return el && typeof el.closest === 'function' ? el.closest(selector) : null;
+    }
+
     /* ------------------------------------------------------------ */
     /* 1. Navigation progress bar                                    */
     /* ------------------------------------------------------------ */
@@ -57,7 +62,7 @@
     }
 
     doc.addEventListener('click', function (e) {
-        var a = e.target.closest && e.target.closest('a');
+        var a = closestEl(e.target, 'a');
         if (a && isPlainLeftClick(e) && !e.defaultPrevented && isNavigableLink(a)) startProgress();
     });
 
@@ -67,6 +72,16 @@
     doc.addEventListener('submit', function (e) {
         var form = e.target;
         if (e.defaultPrevented || !(form instanceof HTMLFormElement)) return;
+
+        if (form.dataset.preserveTab !== undefined) {
+            var tabGroup = form.dataset.preserveTab || 'admin';
+            var activeTab = doc.querySelector('[data-tab-group="' + tabGroup + '"] [data-tab].is-active');
+            if (activeTab && activeTab.dataset.tab) {
+                try { sessionStorage.setItem('nf:tab:' + location.pathname, activeTab.dataset.tab); } catch (err) {}
+            }
+        }
+
+        if (form.method.toLowerCase() === 'dialog' || form.target === '_blank') return;
         if (form.dataset.submitting === '1') { e.preventDefault(); return; }
         form.dataset.submitting = '1';
 
@@ -78,9 +93,11 @@
         }
         // Tidak menonaktifkan tombol secara langsung agar name/value submitter tetap terkirim
         setTimeout(function () {
-            form.querySelectorAll('button[type="submit"]').forEach(function (b) { b.disabled = true; });
+            form.querySelectorAll('button[type="submit"], button:not([type]), input[type="submit"]').forEach(function (b) {
+                b.disabled = true;
+            });
         }, 0);
-        if (form.method.toLowerCase() !== 'dialog' && form.target !== '_blank') startProgress();
+        startProgress();
     }, false);
 
     // Pulihkan status saat pengguna kembali via tombol Back (bfcache)
@@ -88,7 +105,7 @@
         stopProgress();
         doc.querySelectorAll('form[data-submitting="1"]').forEach(function (f) {
             delete f.dataset.submitting;
-            f.querySelectorAll('button').forEach(function (b) {
+            f.querySelectorAll('button, input[type="submit"]').forEach(function (b) {
                 b.disabled = false;
                 b.classList.remove('is-loading');
                 b.removeAttribute('aria-busy');
@@ -124,14 +141,14 @@
     }
 
     doc.addEventListener('mouseover', function (e) {
-        var a = e.target.closest && e.target.closest('a[href]');
+        var a = closestEl(e.target, 'a[href]');
         if (!a) return;
         clearTimeout(hoverTimer);
         hoverTimer = setTimeout(function () { prefetch(a); }, 80);
     }, { passive: true });
     doc.addEventListener('mouseout', function () { clearTimeout(hoverTimer); }, { passive: true });
     doc.addEventListener('touchstart', function (e) {
-        var a = e.target.closest && e.target.closest('a[href]');
+        var a = closestEl(e.target, 'a[href]');
         if (a) prefetch(a);
     }, { passive: true });
 
@@ -139,6 +156,11 @@
     /* 4. Modal                                                       */
     /* ------------------------------------------------------------ */
     var lastFocus = null;
+    var modalMouseDownTarget = null;
+
+    doc.addEventListener('mousedown', function (e) {
+        modalMouseDownTarget = e.target;
+    });
 
     function openModal(id) {
         var m = doc.getElementById(id);
@@ -157,43 +179,56 @@
         m.classList.remove('is-open');
         m.setAttribute('aria-hidden', 'true');
         if (!doc.querySelector('.modal.is-open')) doc.body.classList.remove('modal-open');
-        if (lastFocus && lastFocus.focus) lastFocus.focus();
+        var prevFocus = lastFocus;
+        lastFocus = null;
+        if (prevFocus && prevFocus.isConnected && prevFocus.focus) prevFocus.focus();
     }
 
     doc.addEventListener('click', function (e) {
-        var opener = e.target.closest('[data-modal-open]');
+        var downTarget = modalMouseDownTarget;
+        modalMouseDownTarget = null;
+        var opener = closestEl(e.target, '[data-modal-open]');
         if (opener) { e.preventDefault(); openModal(opener.dataset.modalOpen); return; }
-        var closer = e.target.closest('[data-modal-close]');
+        var closer = closestEl(e.target, '[data-modal-close]');
         if (closer) { e.preventDefault(); closeModal(closer.closest('.modal')); return; }
-        if (e.target.classList && e.target.classList.contains('modal')) closeModal(e.target);
+        if (e.target.classList && e.target.classList.contains('modal') && downTarget === e.target) closeModal(e.target);
     });
 
     /* ------------------------------------------------------------ */
     /* 5. Dropdown                                                    */
     /* ------------------------------------------------------------ */
+    function closeDropdown(dd) {
+        if (!dd) return;
+        dd.classList.remove('is-open');
+        var btn = dd.querySelector('[data-dropdown-toggle]');
+        if (btn) btn.setAttribute('aria-expanded', 'false');
+    }
+
     doc.addEventListener('click', function (e) {
-        var toggle = e.target.closest('[data-dropdown-toggle]');
+        var toggle = closestEl(e.target, '[data-dropdown-toggle]');
         var openOnes = doc.querySelectorAll('.dropdown.is-open');
         if (toggle) {
             var dd = toggle.closest('.dropdown');
-            var wasOpen = dd.classList.contains('is-open');
-            openOnes.forEach(function (d) { d.classList.remove('is-open'); });
-            if (!wasOpen) dd.classList.add('is-open');
-            toggle.setAttribute('aria-expanded', String(!wasOpen));
+            var wasOpen = dd && dd.classList.contains('is-open');
+            openOnes.forEach(closeDropdown);
+            if (dd && !wasOpen) {
+                dd.classList.add('is-open');
+                toggle.setAttribute('aria-expanded', 'true');
+            }
             return;
         }
-        openOnes.forEach(function (d) { if (!d.contains(e.target)) d.classList.remove('is-open'); });
+        openOnes.forEach(function (d) { if (!d.contains(e.target)) closeDropdown(d); });
     });
 
     doc.addEventListener('keydown', function (e) {
         if (e.key !== 'Escape') return;
         var m = doc.querySelector('.modal.is-open');
         if (m) { closeModal(m); return; }
-        doc.querySelectorAll('.dropdown.is-open').forEach(function (d) { d.classList.remove('is-open'); });
+        doc.querySelectorAll('.dropdown.is-open').forEach(closeDropdown);
     });
 
     /* ------------------------------------------------------------ */
-    /* 6. Tabs (state disimpan di URL hash agar tetap setelah redirect) */
+    /* 6. Tabs (state disimpan di URL hash & fallback sessionStorage) */
     /* ------------------------------------------------------------ */
     function activateTab(group, name, updateHash) {
         var tabs = doc.querySelectorAll('[data-tab-group="' + group + '"] [data-tab]');
@@ -214,7 +249,7 @@
     }
 
     doc.addEventListener('click', function (e) {
-        var t = e.target.closest('[data-tab]');
+        var t = closestEl(e.target, '[data-tab]');
         if (!t) return;
         var group = t.closest('[data-tab-group]');
         if (!group) return;
@@ -222,10 +257,19 @@
         activateTab(group.dataset.tabGroup, t.dataset.tab, true);
     });
 
-    function restoreTabsFromHash() {
-        var hash = location.hash.replace('#', '');
-        if (!hash) return;
-        doc.querySelectorAll('[data-tab-group]').forEach(function (g) { activateTab(g.dataset.tabGroup, hash, false); });
+    function restoreTabs() {
+        var hash = location.hash ? location.hash.replace('#', '') : '';
+        var pendingKey = 'nf:tab:' + location.pathname;
+        var stored = null;
+        try {
+            stored = sessionStorage.getItem(pendingKey);
+            if (stored) sessionStorage.removeItem(pendingKey);
+        } catch (err) {}
+
+        doc.querySelectorAll('[data-tab-group]').forEach(function (g) {
+            var target = g.dataset.initialTab || stored || hash;
+            if (target) activateTab(g.dataset.tabGroup, target, false);
+        });
     }
 
     /* ------------------------------------------------------------ */
@@ -238,8 +282,9 @@
         var allowed = seg && seg.dataset.filter !== 'all' ? seg.dataset.filter.split(',') : null;
         var search = doc.querySelector('[data-search-table="' + tableId + '"]');
         var q = search ? search.value.trim().toLowerCase() : '';
+        var rows = table.querySelectorAll('tbody tr[data-status], tbody tr[data-row]');
         var visible = 0;
-        table.querySelectorAll('tbody tr[data-status], tbody tr[data-row]').forEach(function (row) {
+        rows.forEach(function (row) {
             var okStatus = !allowed || allowed.indexOf(row.dataset.status) !== -1;
             var okSearch = !q || row.textContent.toLowerCase().indexOf(q) !== -1;
             var show = okStatus && okSearch;
@@ -247,11 +292,11 @@
             if (show) visible++;
         });
         var empty = table.querySelector('[data-filter-empty]');
-        if (empty) empty.hidden = visible !== 0;
+        if (empty) empty.hidden = rows.length === 0 || visible !== 0;
     }
 
     doc.addEventListener('click', function (e) {
-        var b = e.target.closest('[data-filter-table] button[data-filter]');
+        var b = closestEl(e.target, '[data-filter-table] button[data-filter]');
         if (!b) return;
         var seg = b.closest('[data-filter-table]');
         seg.querySelectorAll('button').forEach(function (x) { x.classList.toggle('is-active', x === b); });
@@ -260,7 +305,7 @@
 
     var searchTimer = null;
     doc.addEventListener('input', function (e) {
-        var s = e.target.closest && e.target.closest('[data-search-table]');
+        var s = closestEl(e.target, '[data-search-table]');
         if (!s) return;
         clearTimeout(searchTimer);
         searchTimer = setTimeout(function () { applyTableFilters(s.dataset.searchTable); }, 60);
@@ -270,13 +315,15 @@
     /* 8. Collapsible panels & flash auto-dismiss                     */
     /* ------------------------------------------------------------ */
     doc.addEventListener('click', function (e) {
-        var head = e.target.closest('[data-collapse-toggle]');
-        if (head && !e.target.closest('button, a, form')) {
+        var head = closestEl(e.target, '[data-collapse-toggle]');
+        if (head && !closestEl(e.target, 'button, a, form')) {
             var panel = head.closest('[data-collapsible]');
-            panel.classList.toggle('is-collapsed');
-            try { localStorage.setItem('collapse:' + panel.id, panel.classList.contains('is-collapsed') ? '1' : '0'); } catch (err) {}
+            if (panel) {
+                panel.classList.toggle('is-collapsed');
+                try { localStorage.setItem('collapse:' + panel.id, panel.classList.contains('is-collapsed') ? '1' : '0'); } catch (err) {}
+            }
         }
-        var close = e.target.closest('[data-dismiss]');
+        var close = closestEl(e.target, '[data-dismiss]');
         if (close) dismiss(close.closest('.alert'));
     });
 
@@ -303,10 +350,21 @@
     }
 
     /* ------------------------------------------------------------ */
-    /* 10. Init                                                       */
+    /* 10. Public API & Init                                          */
     /* ------------------------------------------------------------ */
+    window.NF = {
+        closestEl: closestEl,
+        openModal: openModal,
+        closeModal: closeModal,
+        activateTab: activateTab,
+        loadScript: loadScript,
+        applyTableFilters: applyTableFilters,
+        startProgress: startProgress,
+        stopProgress: stopProgress
+    };
+
     function init() {
-        restoreTabsFromHash();
+        restoreTabs();
         doc.querySelectorAll('[data-collapsible]').forEach(function (p) {
             try { if (localStorage.getItem('collapse:' + p.id) === '1') p.classList.add('is-collapsed'); } catch (err) {}
         });
@@ -316,14 +374,4 @@
     }
 
     if (doc.readyState === 'loading') doc.addEventListener('DOMContentLoaded', init); else init();
-
-    window.NF = {
-        openModal: openModal,
-        closeModal: closeModal,
-        activateTab: activateTab,
-        loadScript: loadScript,
-        applyTableFilters: applyTableFilters,
-        startProgress: startProgress,
-        stopProgress: stopProgress
-    };
 })();

@@ -141,4 +141,38 @@ class BookingServiceTest extends TestCase
         $this->expectException(BookingDomainException::class);
         $this->service->calculateUtilizationPercentage(-4.0, 220.0);
     }
+
+    #[Test]
+    public function it_enforces_second_level_operational_hours_boundaries(): void
+    {
+        $referenceNow = Carbon::parse('2026-11-18 06:00:00');
+
+        // Exact 07:00:00 - 20:00:00 window must be permitted without throwing.
+        $this->service->validateScheduleWindow(
+            Carbon::parse('2026-11-18 07:00:00'),
+            Carbon::parse('2026-11-18 20:00:00'),
+            $referenceNow
+        );
+
+        $invalidWindows = [
+            ['2026-11-18 06:59:59', '2026-11-18 10:00:00'],
+            ['2026-11-18 10:00:00', '2026-11-18 20:00:01'],
+            ['2026-11-18 10:00:00', '2026-11-18 20:00:59'],
+        ];
+
+        foreach ($invalidWindows as [$start, $end]) {
+            $threw = false;
+            try {
+                $this->service->validateScheduleWindow(
+                    Carbon::parse($start),
+                    Carbon::parse($end),
+                    $referenceNow
+                );
+            } catch (BookingDomainException) {
+                $threw = true;
+            }
+
+            $this->assertTrue($threw, "Expected BookingDomainException for window {$start} -> {$end}");
+        }
+    }
 }

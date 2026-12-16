@@ -16,7 +16,7 @@ use Throwable;
 final class BootstrapState
 {
     /** Versi skema; naikkan nilai ini agar seluruh instance menjalankan ulang pengecekan */
-    public const SCHEMA_VERSION = 'v2.1';
+    public const SCHEMA_VERSION = 'v2.2';
 
     /** @var array<string, bool> Cache in-memory per proses agar tidak memanggil file_exists berulang */
     private static array $memo = [];
@@ -91,7 +91,9 @@ final class BootstrapState
             self::SCHEMA_VERSION,
             $connection,
             (string) config("database.connections.{$connection}.host"),
+            (string) config("database.connections.{$connection}.port"),
             (string) config("database.connections.{$connection}.database"),
+            (string) config("database.connections.{$connection}.url"),
         ])), 0, 12);
 
         return rtrim(sys_get_temp_dir(), DIRECTORY_SEPARATOR)
