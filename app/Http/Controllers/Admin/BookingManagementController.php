@@ -41,11 +41,18 @@ class BookingManagementController extends Controller
     public function index(Request $request): View
     {
         $user = $request->user()->loadMissing('branch:id,code,name');
-        $selectedMonth = $request->query('month', Carbon::now()->format('Y-m'));
-        $monthStart = Carbon::createFromFormat('Y-m-d', $selectedMonth.'-01')->startOfMonth();
+        $rawMonth = $request->query('month');
+        $selectedMonth = (is_string($rawMonth) && preg_match('/^\d{4}-(0[1-9]|1[0-2])$/', trim($rawMonth)))
+            ? trim($rawMonth)
+            : Carbon::now()->format('Y-m');
+        $monthStart = Carbon::createFromFormat('!Y-m-d', $selectedMonth.'-01')->startOfMonth();
         $monthEnd = $monthStart->copy()->addMonth();
 
-        $requestedBranchId = $request->filled('branch_id') ? (int) $request->query('branch_id') : null;
+        $rawBranchId = $request->query('branch_id');
+        $branchToken = is_scalar($rawBranchId) ? trim((string) $rawBranchId) : '';
+        $requestedBranchId = ($branchToken !== '' && ctype_digit($branchToken) && (int) $branchToken > 0)
+            ? (int) $branchToken
+            : null;
         $effectiveBranchId = $user->effectiveBranchId($requestedBranchId);
 
         // Ringkasan jumlah per status via satu query agregat (akurat lintas seluruh halaman)
@@ -88,7 +95,7 @@ class BookingManagementController extends Controller
                 ELSE 8 END")
             ->orderByDesc('start_time')
             ->paginate(self::BOOKINGS_PER_PAGE)
-            ->withQueryString();
+            ->appends($request->except(['tab', '_tab']));
 
         $vehicles = Vehicle::query()
             ->select([

@@ -31,11 +31,18 @@ class ReportController extends Controller
     public function exportCsv(Request $request): StreamedResponse
     {
         $user = $request->user();
-        $selectedMonth = $request->query('month', Carbon::now()->format('Y-m'));
-        $monthStart = Carbon::createFromFormat('Y-m-d', $selectedMonth.'-01')->startOfMonth();
+        $rawMonth = $request->query('month');
+        $selectedMonth = (is_string($rawMonth) && preg_match('/^\d{4}-(0[1-9]|1[0-2])$/', trim($rawMonth)))
+            ? trim($rawMonth)
+            : Carbon::now()->format('Y-m');
+        $monthStart = Carbon::createFromFormat('!Y-m-d', $selectedMonth.'-01')->startOfMonth();
         $monthEnd = $monthStart->copy()->addMonth();
 
-        $requestedBranchId = $request->filled('branch_id') ? (int) $request->query('branch_id') : null;
+        $rawBranchId = $request->query('branch_id');
+        $branchToken = is_scalar($rawBranchId) ? trim((string) $rawBranchId) : '';
+        $requestedBranchId = ($branchToken !== '' && ctype_digit($branchToken) && (int) $branchToken > 0)
+            ? (int) $branchToken
+            : null;
         $effectiveBranchId = $user->effectiveBranchId($requestedBranchId);
 
         $divisionReport = $this->bookingService->getDivisionUsageReport($monthStart, $monthEnd, $effectiveBranchId);
@@ -46,7 +53,12 @@ class ReportController extends Controller
             $effectiveBranchId
         );
         $branchComparison = ($user->isSuperAdmin() && $effectiveBranchId === null)
-            ? $this->bookingService->getBranchComparisonReport($monthStart, $monthEnd)
+            ? $this->bookingService->getBranchComparisonReport(
+                $monthStart,
+                $monthEnd,
+                BookingService::MONTHLY_STANDARD_HOURS,
+                $utilizationReport
+            )
             : collect();
 
         return response()->streamDownload(function () use ($divisionReport, $utilizationReport, $branchComparison): void {
@@ -141,6 +153,6 @@ class ReportController extends Controller
             }
 
             fclose($out);
-        }, "laporan-armada-{$selectedMonth}.csv", ['Content-Type' => 'text/csv']);
+        }, "laporan-armada-{$selectedMonth}.csv", ['Content-Type' => 'text/csv; charset=UTF-8']);
     }
 }

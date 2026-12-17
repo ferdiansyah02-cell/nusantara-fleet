@@ -21,13 +21,19 @@ class SchemaAutoUpgradeService
      * otomatis ditingkatkan ke skema multi-cabang v2 tanpa kehilangan data lama,
      * serta melengkapi akun demo RBAC baru apabila belum ada.
      *
-     * @return void
+     * @return bool  True jika tabel inti tersedia dan upgrade berhasil diverifikasi.
      */
-    public function ensureUpgraded(): void
+    public function ensureUpgraded(): bool
     {
-        // Hanya jalankan peningkatan apabila tabel inti v1 sudah ada
-        if (! Schema::hasTable('divisions') || ! Schema::hasTable('users')) {
-            return;
+        // Hanya jalankan peningkatan apabila seluruh tabel inti v1 sudah ada
+        if (
+            ! Schema::hasTable('divisions')
+            || ! Schema::hasTable('users')
+            || ! Schema::hasTable('vehicles')
+            || ! Schema::hasTable('bookings')
+            || ! Schema::hasTable('vehicle_logs')
+        ) {
+            return false;
         }
 
         $isAlreadyCurrent = Schema::hasTable('branches')
@@ -36,7 +42,9 @@ class SchemaAutoUpgradeService
             && Schema::hasTable('maintenance_records')
             && Schema::hasTable('notifications')
             && Schema::hasColumn('users', 'branch_id')
+            && Schema::hasColumn('vehicles', 'branch_id')
             && Schema::hasColumn('vehicles', 'last_service_odometer')
+            && Schema::hasColumn('bookings', 'branch_id')
             && Schema::hasColumn('bookings', 'driver_id')
             && Schema::hasColumn('bookings', 'return_reminder_sent_at')
             && Schema::hasColumn('vehicle_logs', 'fuel_cost');
@@ -46,6 +54,8 @@ class SchemaAutoUpgradeService
         }
 
         $this->ensureDemoRecordsExist();
+
+        return true;
     }
 
     /**
@@ -213,7 +223,7 @@ class SchemaAutoUpgradeService
             return;
         }
 
-        if (Branch::query()->count() === 0) {
+        if (Branch::query()->where('code', 'JKT')->doesntExist()) {
             (new BranchSeeder())->run();
         }
 
@@ -237,87 +247,125 @@ class SchemaAutoUpgradeService
         }
 
         // Pastikan akun demo v2 tersedia untuk login cepat
-        User::query()->firstOrCreate(
-            ['email' => 'superadmin@nusantaralogistik.co.id'],
-            [
-                'branch_id' => $jkt->id,
-                'division_id' => $ops->id,
-                'employee_code' => 'SUP-001',
-                'name' => 'Arif Wibowo',
-                'password' => 'password123',
-                'role' => User::ROLE_SUPER_ADMIN,
-                'phone' => '081210000000',
-                'is_active' => true,
-            ]
-        );
+        $this->ensureDemoUser([
+            'branch_id' => $jkt->id,
+            'division_id' => $ops->id,
+            'employee_code' => 'SUP-001',
+            'name' => 'Arif Wibowo',
+            'email' => 'superadmin@nusantaralogistik.co.id',
+            'password' => 'password123',
+            'role' => User::ROLE_SUPER_ADMIN,
+            'phone' => '081210000000',
+            'is_active' => true,
+        ]);
 
         if ($bdg) {
-            User::query()->firstOrCreate(
-                ['email' => 'admin.bdg@nusantaralogistik.co.id'],
-                [
-                    'branch_id' => $bdg->id,
-                    'division_id' => $ops->id,
-                    'employee_code' => 'ADM-002',
-                    'name' => 'Dedi Kurniawan',
-                    'password' => 'password123',
-                    'role' => User::ROLE_ADMIN,
-                    'phone' => '081210000011',
-                    'is_active' => true,
-                ]
-            );
+            $this->ensureDemoUser([
+                'branch_id' => $bdg->id,
+                'division_id' => $ops->id,
+                'employee_code' => 'ADM-002',
+                'name' => 'Dedi Kurniawan',
+                'email' => 'admin.bdg@nusantaralogistik.co.id',
+                'password' => 'password123',
+                'role' => User::ROLE_ADMIN,
+                'phone' => '081210000011',
+                'is_active' => true,
+            ]);
         }
 
-        User::query()->firstOrCreate(
-            ['email' => 'kadiv.ops@nusantaralogistik.co.id'],
-            [
-                'branch_id' => $jkt->id,
-                'division_id' => $ops->id,
-                'employee_code' => 'HD-001',
-                'name' => 'Prasetyo Nugroho',
-                'password' => 'password123',
-                'role' => User::ROLE_DIVISION_HEAD,
-                'phone' => '081210000021',
-                'is_active' => true,
-            ]
-        );
+        $this->ensureDemoUser([
+            'branch_id' => $jkt->id,
+            'division_id' => $ops->id,
+            'employee_code' => 'HD-001',
+            'name' => 'Prasetyo Nugroho',
+            'email' => 'kadiv.ops@nusantaralogistik.co.id',
+            'password' => 'password123',
+            'role' => User::ROLE_DIVISION_HEAD,
+            'phone' => '081210000021',
+            'is_active' => true,
+        ]);
 
-        User::query()->firstOrCreate(
-            ['email' => 'kadiv.sls@nusantaralogistik.co.id'],
-            [
-                'branch_id' => $jkt->id,
-                'division_id' => $sls->id,
-                'employee_code' => 'HD-002',
-                'name' => 'Ratna Permata',
-                'password' => 'password123',
-                'role' => User::ROLE_DIVISION_HEAD,
-                'phone' => '081210000022',
-                'is_active' => true,
-            ]
-        );
+        $this->ensureDemoUser([
+            'branch_id' => $jkt->id,
+            'division_id' => $sls->id,
+            'employee_code' => 'HD-002',
+            'name' => 'Ratna Permata',
+            'email' => 'kadiv.sls@nusantaralogistik.co.id',
+            'password' => 'password123',
+            'role' => User::ROLE_DIVISION_HEAD,
+            'phone' => '081210000022',
+            'is_active' => true,
+        ]);
 
-        $driverUser = User::query()->firstOrCreate(
-            ['email' => 'driver.jkt@nusantaralogistik.co.id'],
-            [
-                'branch_id' => $jkt->id,
-                'division_id' => $ops->id,
-                'employee_code' => 'DRV-001',
-                'name' => 'Slamet Riyadi',
-                'password' => 'password123',
-                'role' => User::ROLE_DRIVER,
-                'phone' => '081210000031',
-                'is_active' => true,
-            ]
-        );
+        $driverUser = $this->ensureDemoUser([
+            'branch_id' => $jkt->id,
+            'division_id' => $ops->id,
+            'employee_code' => 'DRV-001',
+            'name' => 'Slamet Riyadi',
+            'email' => 'driver.jkt@nusantaralogistik.co.id',
+            'password' => 'password123',
+            'role' => User::ROLE_DRIVER,
+            'phone' => '081210000031',
+            'is_active' => true,
+        ]);
 
-        Driver::query()->firstOrCreate(
-            ['user_id' => $driverUser->id],
-            [
-                'branch_id' => $jkt->id,
-                'license_number' => '3171-B1-202901',
-                'license_type' => Driver::LICENSE_SIM_B1,
-                'license_expiry' => Carbon::now()->addYears(2)->toDateString(),
-                'status' => Driver::STATUS_AVAILABLE,
-            ]
-        );
+        $this->ensureDemoDriver($driverUser, $jkt->id);
+    }
+
+    /**
+     * Membuat akun demo bila email belum ada, sekaligus menghindari tabrakan unik employee_code.
+     *
+     * @param  array<string, mixed>  $attributes
+     * @return User
+     */
+    private function ensureDemoUser(array $attributes): User
+    {
+        $existing = User::query()->where('email', $attributes['email'])->first();
+        if ($existing) {
+            return $existing;
+        }
+
+        $baseCode = (string) $attributes['employee_code'];
+        $employeeCode = $baseCode;
+        $suffix = 1;
+        while (User::query()->where('employee_code', $employeeCode)->exists()) {
+            $suffix++;
+            $employeeCode = substr($baseCode, 0, 24).'-V'.$suffix;
+        }
+        $attributes['employee_code'] = $employeeCode;
+
+        return User::query()->create($attributes);
+    }
+
+    /**
+     * Membuat profil pengemudi demo bila belum ada, sekaligus menghindari tabrakan unik nomor SIM.
+     *
+     * @param  User  $driverUser
+     * @param  int  $branchId
+     * @return Driver
+     */
+    private function ensureDemoDriver(User $driverUser, int $branchId): Driver
+    {
+        $existing = Driver::query()->where('user_id', $driverUser->id)->first();
+        if ($existing) {
+            return $existing;
+        }
+
+        $baseLicense = '3171-B1-202901';
+        $licenseNumber = $baseLicense;
+        $suffix = 1;
+        while (Driver::query()->where('license_number', $licenseNumber)->exists()) {
+            $suffix++;
+            $licenseNumber = substr($baseLicense, 0, 44).'-V'.$suffix;
+        }
+
+        return Driver::query()->create([
+            'user_id' => $driverUser->id,
+            'branch_id' => $branchId,
+            'license_number' => $licenseNumber,
+            'license_type' => Driver::LICENSE_SIM_B1,
+            'license_expiry' => Carbon::now()->addYears(2)->toDateString(),
+            'status' => Driver::STATUS_AVAILABLE,
+        ]);
     }
 }

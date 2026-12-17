@@ -6,6 +6,8 @@ use App\Models\Booking;
 use App\Notifications\BookingReturnReminderNotification;
 use Carbon\Carbon;
 use Illuminate\Console\Command;
+use Illuminate\Support\Facades\Log;
+use Throwable;
 
 class SendReturnRemindersCommand extends Command
 {
@@ -33,6 +35,7 @@ class SendReturnRemindersCommand extends Command
     {
         $now = Carbon::now();
         $windowEnd = $now->copy()->addMinutes(30);
+        $claimTimestamp = $now->format('Y-m-d H:i:s');
 
         $dueBookings = Booking::query()
             ->with(['user', 'vehicle', 'driver.user'])
@@ -45,18 +48,50 @@ class SendReturnRemindersCommand extends Command
         $sentCount = 0;
 
         foreach ($dueBookings as $booking) {
-            $notification = new BookingReturnReminderNotification($booking);
+            $claimed = Booking::query()
+                ->where('id', $booking->id)
+                ->where('status', Booking::STATUS_APPROVED)
+                ->whereNull('return_reminder_sent_at')
+                ->update(['return_reminder_sent_at' => $claimTimestamp]);
 
+            if ($claimed === 0) {
+                continue;
+            }
+
+            $recipients = [];
             if ($booking->user && $booking->user->is_active) {
-                $booking->user->notify($notification);
+                $recipients[] = $booking->user;
             }
 
             $driverUser = $booking->driver?->user;
             if ($driverUser && $driverUser->is_active && $driverUser->id !== $booking->user_id) {
-                $driverUser->notify($notification);
+                $recipients[] = $driverUser;
             }
 
-            $booking->update(['return_reminder_sent_at' => $now]);
+            $notification = new BookingReturnReminderNotification($booking);
+            $deliveredCount = 0;
+
+            foreach ($recipients as $recipient) {
+                try {
+                    $recipient->notify($notification);
+                    $deliveredCount++;
+                } catch (Throwable $e) {
+                    Log::warning('Gagal mengirim pengingat pengembalian: '.$e->getMessage(), [
+                        'booking_id' => $booking->id,
+                        'recipient_id' => $recipient->id,
+                    ]);
+                }
+            }
+
+            if ($recipients !== [] && $deliveredCount === 0) {
+                Booking::query()
+                    ->where('id', $booking->id)
+                    ->where('return_reminder_sent_at', $claimTimestamp)
+                    ->update(['return_reminder_sent_at' => null]);
+
+                continue;
+            }
+
             $sentCount++;
         }
 

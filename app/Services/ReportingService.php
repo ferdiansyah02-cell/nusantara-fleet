@@ -348,7 +348,18 @@ class ReportingService
     {
         $str = (string) $value;
 
-        if ($str !== '' && in_array($str[0], ['=', '+', '-', '@', "\t", "\r"], true)) {
+        if ($str === '') {
+            return '';
+        }
+
+        $trimmed = ltrim($str);
+        $firstChar = $str[0];
+        $trimmedFirst = $trimmed !== '' ? $trimmed[0] : '';
+
+        if (
+            in_array($firstChar, ['=', '+', '-', '@', "\t", "\r", "\n"], true)
+            || in_array($trimmedFirst, ['=', '+', '-', '@'], true)
+        ) {
             return "'".$str;
         }
 
