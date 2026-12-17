@@ -11,6 +11,7 @@ use Carbon\Carbon;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
+use Throwable;
 
 class BookingController extends Controller
 {
@@ -35,13 +36,22 @@ class BookingController extends Controller
         $availableDrivers = collect();
         $requiresHeadApproval = false;
         $availabilityError = null;
-        $startTime = $request->query('start_time');
-        $endTime = $request->query('end_time');
+        $tz = config('app.timezone', 'Asia/Jakarta');
 
-        if ($startTime && $endTime) {
+        $rawStart = $request->query('start_time', $request->old('start_time'));
+        $rawEnd = $request->query('end_time', $request->old('end_time'));
+        $startTime = is_scalar($rawStart) ? trim((string) $rawStart) : '';
+        $endTime = is_scalar($rawEnd) ? trim((string) $rawEnd) : '';
+        $startTime = $startTime !== '' ? $startTime : null;
+        $endTime = $endTime !== '' ? $endTime : null;
+
+        if ($startTime !== null && $endTime !== null) {
             try {
-                $parsedStart = Carbon::parse($startTime);
-                $parsedEnd = Carbon::parse($endTime);
+                $parsedStart = Carbon::parse($startTime, $tz)->timezone($tz);
+                $parsedEnd = Carbon::parse($endTime, $tz)->timezone($tz);
+                $startTime = $parsedStart->format('Y-m-d\TH:i');
+                $endTime = $parsedEnd->format('Y-m-d\TH:i');
+
                 $availableVehicles = $this->bookingService->getAvailableVehicles(
                     $parsedStart,
                     $parsedEnd,
@@ -58,6 +68,10 @@ class BookingController extends Controller
                 );
             } catch (BookingDomainException $e) {
                 $availabilityError = $e->getMessage();
+            } catch (Throwable) {
+                $availabilityError = 'Format tanggal atau jam pencarian tidak valid.';
+                $startTime = null;
+                $endTime = null;
             }
         }
 
@@ -89,7 +103,7 @@ class BookingController extends Controller
             ->where('user_id', $user->id)
             ->orderByDesc('created_at')
             ->paginate(15)
-            ->withQueryString();
+            ->appends($request->except(['tab', '_tab']));
 
         return view('employee.bookings.index', [
             'availableVehicles' => $availableVehicles,

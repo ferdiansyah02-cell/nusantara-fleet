@@ -141,4 +141,38 @@ class BookingServiceTest extends TestCase
         $this->expectException(BookingDomainException::class);
         $this->service->calculateUtilizationPercentage(-4.0, 220.0);
     }
+
+    #[Test]
+    public function it_enforces_second_level_precision_on_operational_hours(): void
+    {
+        $referenceNow = Carbon::parse('2026-11-17 06:00:00');
+
+        // Exact opening and closing boundaries are allowed
+        $this->service->validateScheduleWindow(
+            Carbon::parse('2026-11-17 07:00:00'),
+            Carbon::parse('2026-11-17 20:00:00'),
+            $referenceNow
+        );
+        $this->addToAssertionCount(1);
+
+        // 20:00:30 must be rejected despite minute === 0
+        try {
+            $this->service->validateScheduleWindow(
+                Carbon::parse('2026-11-17 18:00:00'),
+                Carbon::parse('2026-11-17 20:00:30'),
+                $referenceNow
+            );
+            $this->fail('Seharusnya menolak waktu selesai 20:00:30.');
+        } catch (BookingDomainException $e) {
+            $this->assertStringContainsString('07:00 - 20:00', $e->getMessage());
+        }
+
+        // 06:59:59 must be rejected
+        $this->expectException(BookingDomainException::class);
+        $this->service->validateScheduleWindow(
+            Carbon::parse('2026-11-17 06:59:59'),
+            Carbon::parse('2026-11-17 09:00:00'),
+            $referenceNow
+        );
+    }
 }

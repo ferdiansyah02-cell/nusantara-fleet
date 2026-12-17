@@ -33,12 +33,12 @@ class DatabaseSeeder extends Seeder
         $smg = Branch::query()->where('code', 'SMG')->firstOrFail();
         $mdn = Branch::query()->where('code', 'MDN')->firstOrFail();
 
-        $ops = Division::create(['code' => 'OPS', 'name' => 'Operasional & Logistik']);
-        $sls = Division::create(['code' => 'SLS', 'name' => 'Penjualan & Kemitraan']);
-        $fin = Division::create(['code' => 'FIN', 'name' => 'Keuangan & Umum']);
-        $itd = Division::create(['code' => 'ITD', 'name' => 'Teknologi Informasi']);
+        $ops = Division::query()->firstOrCreate(['code' => 'OPS'], ['name' => 'Operasional & Logistik']);
+        $sls = Division::query()->firstOrCreate(['code' => 'SLS'], ['name' => 'Penjualan & Kemitraan']);
+        $fin = Division::query()->firstOrCreate(['code' => 'FIN'], ['name' => 'Keuangan & Umum']);
+        $itd = Division::query()->firstOrCreate(['code' => 'ITD'], ['name' => 'Teknologi Informasi']);
 
-        User::create([
+        $this->seedUser([
             'branch_id' => $jkt->id,
             'division_id' => $ops->id,
             'employee_code' => 'SUP-001',
@@ -50,7 +50,7 @@ class DatabaseSeeder extends Seeder
             'is_active' => true,
         ]);
 
-        $adminJkt = User::create([
+        $adminJkt = $this->seedUser([
             'branch_id' => $jkt->id,
             'division_id' => $ops->id,
             'employee_code' => 'ADM-001',
@@ -62,7 +62,7 @@ class DatabaseSeeder extends Seeder
             'is_active' => true,
         ]);
 
-        $adminBdg = User::create([
+        $adminBdg = $this->seedUser([
             'branch_id' => $bdg->id,
             'division_id' => $ops->id,
             'employee_code' => 'ADM-002',
@@ -74,7 +74,7 @@ class DatabaseSeeder extends Seeder
             'is_active' => true,
         ]);
 
-        $kadivOps = User::create([
+        $kadivOps = $this->seedUser([
             'branch_id' => $jkt->id,
             'division_id' => $ops->id,
             'employee_code' => 'HD-001',
@@ -86,7 +86,7 @@ class DatabaseSeeder extends Seeder
             'is_active' => true,
         ]);
 
-        $kadivSls = User::create([
+        $kadivSls = $this->seedUser([
             'branch_id' => $jkt->id,
             'division_id' => $sls->id,
             'employee_code' => 'HD-002',
@@ -98,7 +98,7 @@ class DatabaseSeeder extends Seeder
             'is_active' => true,
         ]);
 
-        $rina = User::create([
+        $rina = $this->seedUser([
             'branch_id' => $jkt->id,
             'division_id' => $ops->id,
             'employee_code' => 'EMP-001',
@@ -110,7 +110,7 @@ class DatabaseSeeder extends Seeder
             'is_active' => true,
         ]);
 
-        $dimas = User::create([
+        $dimas = $this->seedUser([
             'branch_id' => $jkt->id,
             'division_id' => $sls->id,
             'employee_code' => 'EMP-002',
@@ -122,7 +122,7 @@ class DatabaseSeeder extends Seeder
             'is_active' => true,
         ]);
 
-        $siti = User::create([
+        $siti = $this->seedUser([
             'branch_id' => $jkt->id,
             'division_id' => $sls->id,
             'employee_code' => 'EMP-003',
@@ -134,7 +134,7 @@ class DatabaseSeeder extends Seeder
             'is_active' => true,
         ]);
 
-        $hendra = User::create([
+        $hendra = $this->seedUser([
             'branch_id' => $jkt->id,
             'division_id' => $fin->id,
             'employee_code' => 'EMP-004',
@@ -146,7 +146,7 @@ class DatabaseSeeder extends Seeder
             'is_active' => true,
         ]);
 
-        User::create([
+        $this->seedUser([
             'branch_id' => $bdg->id,
             'division_id' => $itd->id,
             'employee_code' => 'EMP-005',
@@ -158,7 +158,7 @@ class DatabaseSeeder extends Seeder
             'is_active' => true,
         ]);
 
-        $driverUserJkt1 = User::create([
+        $driverUserJkt1 = $this->seedUser([
             'branch_id' => $jkt->id,
             'division_id' => $ops->id,
             'employee_code' => 'DRV-001',
@@ -170,7 +170,7 @@ class DatabaseSeeder extends Seeder
             'is_active' => true,
         ]);
 
-        $driverUserJkt2 = User::create([
+        $driverUserJkt2 = $this->seedUser([
             'branch_id' => $jkt->id,
             'division_id' => $ops->id,
             'employee_code' => 'DRV-002',
@@ -182,7 +182,7 @@ class DatabaseSeeder extends Seeder
             'is_active' => true,
         ]);
 
-        $driverUserBdg = User::create([
+        $driverUserBdg = $this->seedUser([
             'branch_id' => $bdg->id,
             'division_id' => $ops->id,
             'employee_code' => 'DRV-003',
@@ -194,8 +194,7 @@ class DatabaseSeeder extends Seeder
             'is_active' => true,
         ]);
 
-        $driver1 = Driver::create([
-            'user_id' => $driverUserJkt1->id,
+        $driver1 = $this->seedDriver($driverUserJkt1, [
             'branch_id' => $jkt->id,
             'license_number' => '3171-B1-202901',
             'license_type' => Driver::LICENSE_SIM_B1,
@@ -203,8 +202,7 @@ class DatabaseSeeder extends Seeder
             'status' => Driver::STATUS_AVAILABLE,
         ]);
 
-        Driver::create([
-            'user_id' => $driverUserJkt2->id,
+        $this->seedDriver($driverUserJkt2, [
             'branch_id' => $jkt->id,
             'license_number' => '3171-A-202811',
             'license_type' => Driver::LICENSE_SIM_A,
@@ -212,8 +210,7 @@ class DatabaseSeeder extends Seeder
             'status' => Driver::STATUS_AVAILABLE,
         ]);
 
-        Driver::create([
-            'user_id' => $driverUserBdg->id,
+        $this->seedDriver($driverUserBdg, [
             'branch_id' => $bdg->id,
             'license_number' => '3273-B2-202905',
             'license_type' => Driver::LICENSE_SIM_B2,
@@ -241,185 +238,275 @@ class DatabaseSeeder extends Seeder
 
         $vehicles = [];
         foreach ($vehiclesData as $idx => $v) {
-            $vehicles[$idx + 1] = Vehicle::create([
-                'branch_id' => $v[0],
-                'plate_number' => $v[1],
-                'name' => $v[2],
-                'type' => $v[3],
-                'brand' => $v[4],
-                'year' => $v[5],
-                'capacity' => $v[6],
-                'current_odometer' => $v[7],
-                'last_service_odometer' => $v[8],
-                'service_interval_km' => $v[9],
-                'stnk_expiry' => $v[10],
-                'kir_expiry' => $v[11],
-                'insurance_expiry' => $v[12],
-                'status' => $v[13],
-            ]);
+            $vehicles[$idx + 1] = Vehicle::query()->firstOrCreate(
+                ['plate_number' => $v[1]],
+                [
+                    'branch_id' => $v[0],
+                    'name' => $v[2],
+                    'type' => $v[3],
+                    'brand' => $v[4],
+                    'year' => $v[5],
+                    'capacity' => $v[6],
+                    'current_odometer' => $v[7],
+                    'last_service_odometer' => $v[8],
+                    'service_interval_km' => $v[9],
+                    'stnk_expiry' => $v[10],
+                    'kir_expiry' => $v[11],
+                    'insurance_expiry' => $v[12],
+                    'status' => $v[13],
+                ]
+            );
         }
 
-        MaintenanceRecord::create([
-            'vehicle_id' => $vehicles[7]->id,
-            'service_date' => '2026-11-01',
-            'odometer_at_service' => 40000,
-            'description' => 'Servis berkala 40.000 km, ganti oli & filter solar',
-            'cost' => 950000,
-            'recorded_by' => $adminJkt->id,
-        ]);
+        MaintenanceRecord::query()->firstOrCreate(
+            [
+                'vehicle_id' => $vehicles[7]->id,
+                'service_date' => '2026-11-01',
+                'odometer_at_service' => 40000,
+            ],
+            [
+                'description' => 'Servis berkala 40.000 km, ganti oli & filter solar',
+                'cost' => 950000,
+                'recorded_by' => $adminJkt->id,
+            ]
+        );
 
-        $b1 = Booking::create([
-            'booking_code' => 'BK-202611-0001',
-            'branch_id' => $jkt->id,
-            'user_id' => $rina->id,
-            'vehicle_id' => $vehicles[7]->id,
-            'division_id' => $ops->id,
-            'driver_id' => $driver1->id,
-            'driver_name' => $driverUserJkt1->name,
-            'purpose' => 'Pengiriman sampel kargo ke gudang Marunda',
-            'destination' => 'Kawasan Industri Marunda',
-            'start_time' => '2026-11-03 08:00:00',
-            'end_time' => '2026-11-03 16:00:00',
-            'status' => Booking::STATUS_COMPLETED,
-            'approved_by' => $adminJkt->id,
-            'approved_at' => '2026-11-02 15:00:00',
-        ]);
+        $b1 = Booking::query()->firstOrCreate(
+            ['booking_code' => 'BK-202611-0001'],
+            [
+                'branch_id' => $jkt->id,
+                'user_id' => $rina->id,
+                'vehicle_id' => $vehicles[7]->id,
+                'division_id' => $ops->id,
+                'driver_id' => $driver1->id,
+                'driver_name' => $driverUserJkt1->name,
+                'purpose' => 'Pengiriman sampel kargo ke gudang Marunda',
+                'destination' => 'Kawasan Industri Marunda',
+                'start_time' => '2026-11-03 08:00:00',
+                'end_time' => '2026-11-03 16:00:00',
+                'status' => Booking::STATUS_COMPLETED,
+                'approved_by' => $adminJkt->id,
+                'approved_at' => '2026-11-02 15:00:00',
+            ]
+        );
 
-        BookingApproval::create([
-            'booking_id' => $b1->id,
-            'approver_id' => $kadivOps->id,
-            'level' => BookingApproval::LEVEL_DIVISION_HEAD,
-            'decision' => BookingApproval::DECISION_APPROVED,
-            'notes' => 'Disetujui untuk pengiriman kargo prioritas',
-            'decided_at' => '2026-11-02 13:00:00',
-        ]);
+        BookingApproval::query()->firstOrCreate(
+            [
+                'booking_id' => $b1->id,
+                'level' => BookingApproval::LEVEL_DIVISION_HEAD,
+            ],
+            [
+                'approver_id' => $kadivOps->id,
+                'decision' => BookingApproval::DECISION_APPROVED,
+                'notes' => 'Disetujui untuk pengiriman kargo prioritas',
+                'decided_at' => '2026-11-02 13:00:00',
+            ]
+        );
 
-        BookingApproval::create([
-            'booking_id' => $b1->id,
-            'approver_id' => $adminJkt->id,
-            'level' => BookingApproval::LEVEL_ADMIN,
-            'decision' => BookingApproval::DECISION_APPROVED,
-            'notes' => 'Unit dan pengemudi siap bertugas',
-            'decided_at' => '2026-11-02 15:00:00',
-        ]);
+        BookingApproval::query()->firstOrCreate(
+            [
+                'booking_id' => $b1->id,
+                'level' => BookingApproval::LEVEL_ADMIN,
+            ],
+            [
+                'approver_id' => $adminJkt->id,
+                'decision' => BookingApproval::DECISION_APPROVED,
+                'notes' => 'Unit dan pengemudi siap bertugas',
+                'decided_at' => '2026-11-02 15:00:00',
+            ]
+        );
 
-        $b2 = Booking::create([
-            'booking_code' => 'BK-202611-0002',
-            'branch_id' => $jkt->id,
-            'user_id' => $dimas->id,
-            'vehicle_id' => $vehicles[1]->id,
-            'division_id' => $sls->id,
-            'driver_name' => 'Dimas Pratama',
-            'purpose' => 'Kunjungan klien kontrak tahunan',
-            'destination' => 'SCBD Jakarta Selatan',
-            'start_time' => '2026-11-05 09:00:00',
-            'end_time' => '2026-11-05 14:00:00',
-            'status' => Booking::STATUS_COMPLETED,
-            'approved_by' => $adminJkt->id,
-            'approved_at' => '2026-11-04 16:30:00',
-        ]);
+        $b2 = Booking::query()->firstOrCreate(
+            ['booking_code' => 'BK-202611-0002'],
+            [
+                'branch_id' => $jkt->id,
+                'user_id' => $dimas->id,
+                'vehicle_id' => $vehicles[1]->id,
+                'division_id' => $sls->id,
+                'driver_name' => 'Dimas Pratama',
+                'purpose' => 'Kunjungan klien kontrak tahunan',
+                'destination' => 'SCBD Jakarta Selatan',
+                'start_time' => '2026-11-05 09:00:00',
+                'end_time' => '2026-11-05 14:00:00',
+                'status' => Booking::STATUS_COMPLETED,
+                'approved_by' => $adminJkt->id,
+                'approved_at' => '2026-11-04 16:30:00',
+            ]
+        );
 
-        $b3 = Booking::create([
-            'booking_code' => 'BK-202611-0003',
-            'branch_id' => $jkt->id,
-            'user_id' => $siti->id,
-            'vehicle_id' => $vehicles[4]->id,
-            'division_id' => $sls->id,
-            'driver_name' => 'Siti Rahmawati',
-            'purpose' => 'Presentasi tender logistik',
-            'destination' => 'Kawasan Industri Cikarang',
-            'start_time' => '2026-11-10 07:30:00',
-            'end_time' => '2026-11-10 17:30:00',
-            'status' => Booking::STATUS_COMPLETED,
-            'approved_by' => $adminJkt->id,
-            'approved_at' => '2026-11-09 14:00:00',
-        ]);
+        $b3 = Booking::query()->firstOrCreate(
+            ['booking_code' => 'BK-202611-0003'],
+            [
+                'branch_id' => $jkt->id,
+                'user_id' => $siti->id,
+                'vehicle_id' => $vehicles[4]->id,
+                'division_id' => $sls->id,
+                'driver_name' => 'Siti Rahmawati',
+                'purpose' => 'Presentasi tender logistik',
+                'destination' => 'Kawasan Industri Cikarang',
+                'start_time' => '2026-11-10 07:30:00',
+                'end_time' => '2026-11-10 17:30:00',
+                'status' => Booking::STATUS_COMPLETED,
+                'approved_by' => $adminJkt->id,
+                'approved_at' => '2026-11-09 14:00:00',
+            ]
+        );
 
-        $b4 = Booking::create([
-            'booking_code' => 'BK-202611-0004',
-            'branch_id' => $jkt->id,
-            'user_id' => $hendra->id,
-            'vehicle_id' => $vehicles[2]->id,
-            'division_id' => $fin->id,
-            'driver_name' => 'Hendra Kusuma',
-            'purpose' => 'Pengantaran dokumen pajak & audit',
-            'destination' => 'KPP Madya Jakarta Pusat',
-            'start_time' => '2026-11-12 08:30:00',
-            'end_time' => '2026-11-12 12:30:00',
-            'status' => Booking::STATUS_COMPLETED,
-            'approved_by' => $adminJkt->id,
-            'approved_at' => '2026-11-11 16:00:00',
-        ]);
+        $b4 = Booking::query()->firstOrCreate(
+            ['booking_code' => 'BK-202611-0004'],
+            [
+                'branch_id' => $jkt->id,
+                'user_id' => $hendra->id,
+                'vehicle_id' => $vehicles[2]->id,
+                'division_id' => $fin->id,
+                'driver_name' => 'Hendra Kusuma',
+                'purpose' => 'Pengantaran dokumen pajak & audit',
+                'destination' => 'KPP Madya Jakarta Pusat',
+                'start_time' => '2026-11-12 08:30:00',
+                'end_time' => '2026-11-12 12:30:00',
+                'status' => Booking::STATUS_COMPLETED,
+                'approved_by' => $adminJkt->id,
+                'approved_at' => '2026-11-11 16:00:00',
+            ]
+        );
 
-        VehicleLog::create([
-            'vehicle_id' => $vehicles[7]->id,
-            'booking_id' => $b1->id,
-            'recorded_by' => $adminJkt->id,
-            'log_type' => 'returned',
-            'odometer_start' => 42085,
-            'odometer_end' => 42150,
-            'distance_km' => 65,
-            'fuel_cost' => 150000,
-            'toll_cost' => 45000,
-            'other_cost' => 15000,
-            'fuel_level' => 'three_quarters',
-            'condition_status' => 'good',
-            'notes' => 'Pengembalian tepat waktu, unit bersih',
-            'logged_at' => '2026-11-03 16:10:00',
-        ]);
+        VehicleLog::query()->firstOrCreate(
+            [
+                'booking_id' => $b1->id,
+                'log_type' => 'returned',
+            ],
+            [
+                'vehicle_id' => $vehicles[7]->id,
+                'recorded_by' => $adminJkt->id,
+                'odometer_start' => 42085,
+                'odometer_end' => 42150,
+                'distance_km' => 65,
+                'fuel_cost' => 150000,
+                'toll_cost' => 45000,
+                'other_cost' => 15000,
+                'fuel_level' => 'three_quarters',
+                'condition_status' => 'good',
+                'notes' => 'Pengembalian tepat waktu, unit bersih',
+                'logged_at' => '2026-11-03 16:10:00',
+            ]
+        );
 
-        VehicleLog::create([
-            'vehicle_id' => $vehicles[1]->id,
-            'booking_id' => $b2->id,
-            'recorded_by' => $adminJkt->id,
-            'log_type' => 'returned',
-            'odometer_start' => 24468,
-            'odometer_end' => 24500,
-            'distance_km' => 32,
-            'fuel_cost' => 85000,
-            'toll_cost' => 21000,
-            'other_cost' => 10000,
-            'fuel_level' => 'full',
-            'condition_status' => 'good',
-            'notes' => 'BBM diisi penuh kembali',
-            'logged_at' => '2026-11-05 14:15:00',
-        ]);
+        VehicleLog::query()->firstOrCreate(
+            [
+                'booking_id' => $b2->id,
+                'log_type' => 'returned',
+            ],
+            [
+                'vehicle_id' => $vehicles[1]->id,
+                'recorded_by' => $adminJkt->id,
+                'odometer_start' => 24468,
+                'odometer_end' => 24500,
+                'distance_km' => 32,
+                'fuel_cost' => 85000,
+                'toll_cost' => 21000,
+                'other_cost' => 10000,
+                'fuel_level' => 'full',
+                'condition_status' => 'good',
+                'notes' => 'BBM diisi penuh kembali',
+                'logged_at' => '2026-11-05 14:15:00',
+            ]
+        );
 
-        VehicleLog::create([
-            'vehicle_id' => $vehicles[4]->id,
-            'booking_id' => $b3->id,
-            'recorded_by' => $adminJkt->id,
-            'log_type' => 'returned',
-            'odometer_start' => 12690,
-            'odometer_end' => 12800,
-            'distance_km' => 110,
-            'fuel_cost' => 220000,
-            'toll_cost' => 74000,
-            'other_cost' => 20000,
-            'fuel_level' => 'half',
-            'condition_status' => 'good',
-            'notes' => 'Perjalanan tol lancar tanpa kendala',
-            'logged_at' => '2026-11-10 17:40:00',
-        ]);
+        VehicleLog::query()->firstOrCreate(
+            [
+                'booking_id' => $b3->id,
+                'log_type' => 'returned',
+            ],
+            [
+                'vehicle_id' => $vehicles[4]->id,
+                'recorded_by' => $adminJkt->id,
+                'odometer_start' => 12690,
+                'odometer_end' => 12800,
+                'distance_km' => 110,
+                'fuel_cost' => 220000,
+                'toll_cost' => 74000,
+                'other_cost' => 20000,
+                'fuel_level' => 'half',
+                'condition_status' => 'good',
+                'notes' => 'Perjalanan tol lancar tanpa kendala',
+                'logged_at' => '2026-11-10 17:40:00',
+            ]
+        );
 
-        VehicleLog::create([
-            'vehicle_id' => $vehicles[2]->id,
-            'booking_id' => $b4->id,
-            'recorded_by' => $adminJkt->id,
-            'log_type' => 'returned',
-            'odometer_start' => 21275,
-            'odometer_end' => 21300,
-            'distance_km' => 25,
-            'fuel_cost' => 65000,
-            'toll_cost' => 18000,
-            'other_cost' => 0,
-            'fuel_level' => 'three_quarters',
-            'condition_status' => 'minor_damage',
-            'notes' => 'Goresan halus pada bumper belakang kiri',
-            'logged_at' => '2026-11-12 12:45:00',
-        ]);
+        VehicleLog::query()->firstOrCreate(
+            [
+                'booking_id' => $b4->id,
+                'log_type' => 'returned',
+            ],
+            [
+                'vehicle_id' => $vehicles[2]->id,
+                'recorded_by' => $adminJkt->id,
+                'odometer_start' => 21275,
+                'odometer_end' => 21300,
+                'distance_km' => 25,
+                'fuel_cost' => 65000,
+                'toll_cost' => 18000,
+                'other_cost' => 0,
+                'fuel_level' => 'three_quarters',
+                'condition_status' => 'minor_damage',
+                'notes' => 'Goresan halus pada bumper belakang kiri',
+                'logged_at' => '2026-11-12 12:45:00',
+            ]
+        );
 
         // Suppress unused variable warning while ensuring Bandung admin exists for multi-branch demos
         unset($adminBdg, $kadivSls);
+    }
+
+    /**
+     * Membuat atau mengambil user secara idempoten dengan guard tabrakan employee_code.
+     *
+     * @param  array<string, mixed>  $attributes
+     * @return User
+     */
+    private function seedUser(array $attributes): User
+    {
+        $existing = User::query()->where('email', $attributes['email'])->first();
+        if ($existing) {
+            return $existing;
+        }
+
+        $baseCode = (string) $attributes['employee_code'];
+        $employeeCode = $baseCode;
+        $suffix = 1;
+        while (User::query()->where('employee_code', $employeeCode)->exists()) {
+            $suffix++;
+            $employeeCode = substr($baseCode, 0, 24).'-V'.$suffix;
+        }
+        $attributes['employee_code'] = $employeeCode;
+
+        return User::query()->create($attributes);
+    }
+
+    /**
+     * Membuat atau mengambil profil pengemudi secara idempoten dengan guard tabrakan license_number.
+     *
+     * @param  User  $user
+     * @param  array<string, mixed>  $attributes
+     * @return Driver
+     */
+    private function seedDriver(User $user, array $attributes): Driver
+    {
+        $existing = Driver::query()->where('user_id', $user->id)->first();
+        if ($existing) {
+            return $existing;
+        }
+
+        $baseLicense = (string) $attributes['license_number'];
+        $licenseNumber = $baseLicense;
+        $suffix = 1;
+        while (Driver::query()->where('license_number', $licenseNumber)->exists()) {
+            $suffix++;
+            $licenseNumber = substr($baseLicense, 0, 44).'-V'.$suffix;
+        }
+        $attributes['license_number'] = $licenseNumber;
+        $attributes['user_id'] = $user->id;
+
+        return Driver::query()->create($attributes);
     }
 }

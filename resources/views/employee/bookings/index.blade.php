@@ -17,7 +17,7 @@
     <div>
         <div class="page-head__eyebrow">
             <i data-lucide="building-2" class="ic ic-xs"></i>
-            <span>{{ $user->division->name ?? 'Divisi Operasional' }}</span>
+            <span>{{ $user->division?->name ?? 'Divisi Operasional' }}</span>
             @if($user->branch)
                 <span>&bull;</span>
                 <span>{{ $user->branch->name }} ({{ $user->branch->code }})</span>
@@ -126,11 +126,24 @@
                     <p class="empty__text">Silakan pilih jadwal lain di luar jam bentrok.</p>
                 </div>
             @else
+                @php
+                    $oldVehicleId = old('vehicle_id');
+                    $matchedVehicle = $oldVehicleId ? $availableVehicles->firstWhere('id', (int) $oldVehicleId) : null;
+                    $selectedVehicleId = $matchedVehicle?->id ?? $availableVehicles->first()?->id;
+
+                    $oldDriverId = old('driver_id');
+                    $matchedDriver = $oldDriverId ? $availableDrivers->firstWhere('id', (int) $oldDriverId) : null;
+                    $selectedDriverId = $matchedDriver?->id;
+                    $defaultDriverName = $matchedDriver
+                        ? ($matchedDriver->user?->name ?? $user->name)
+                        : ($oldDriverId ? $user->name : old('driver_name', $user->name));
+                @endphp
                 <div class="grid-cards" id="vehicleCardGrid">
-                    @foreach($availableVehicles as $index => $vehicle)
-                    @php $isSelected = old('vehicle_id') ? (int) old('vehicle_id') === $vehicle->id : $index === 0; @endphp
+                    @foreach($availableVehicles as $vehicle)
+                    @php $isSelected = $selectedVehicleId === $vehicle->id; @endphp
                     <button type="button"
                             data-vehicle-id="{{ $vehicle->id }}"
+                            data-vehicle-type="{{ $vehicle->type }}"
                             onclick="selectVehicleCard({{ $vehicle->id }})"
                             class="select-card vehicle-card {{ $isSelected ? 'is-selected' : '' }}">
                         <div class="row between">
@@ -168,7 +181,7 @@
                                 <label for="vehicleSelect" class="label">Kendaraan Terpilih</label>
                                 <select id="vehicleSelect" name="vehicle_id" required onchange="selectVehicleCard(this.value)" class="select">
                                     @foreach($availableVehicles as $vehicle)
-                                        <option value="{{ $vehicle->id }}" @selected(old('vehicle_id') == $vehicle->id)>
+                                        <option value="{{ $vehicle->id }}" data-vehicle-type="{{ $vehicle->type }}" @selected($selectedVehicleId === $vehicle->id)>
                                             {{ $vehicle->plate_number }} — {{ $vehicle->name }} ({{ $vehicle->type === 'mobil_dinas' ? 'Mobil Dinas' : 'Van Logistik' }})
                                         </option>
                                     @endforeach
@@ -180,8 +193,11 @@
                                 <select id="driverPoolSelect" name="driver_id" onchange="onDriverPoolChange(this)" class="select">
                                     <option value="">-- Kemudikan Sendiri (Self-Drive) --</option>
                                     @foreach($availableDrivers as $drv)
-                                        <option value="{{ $drv->id }}" data-driver-name="{{ $drv->user?->name }}" @selected(old('driver_id') == $drv->id)>
-                                            {{ $drv->user?->name }} — {{ $drv->license_type }} (s.d. {{ $drv->license_expiry->format('d M Y') }})
+                                        <option value="{{ $drv->id }}"
+                                                data-driver-name="{{ $drv->user?->name }}"
+                                                data-license-type="{{ $drv->license_type }}"
+                                                @selected($selectedDriverId === $drv->id)>
+                                            {{ $drv->user?->name ?? 'Pengemudi Pool' }} — {{ $drv->license_type }} (s.d. {{ $drv->license_expiry?->format('d M Y') ?? '-' }})
                                         </option>
                                     @endforeach
                                 </select>
@@ -189,7 +205,10 @@
 
                             <div class="field">
                                 <label for="driverNameInput" class="label">Nama Pengemudi</label>
-                                <input id="driverNameInput" type="text" name="driver_name" value="{{ old('driver_name', $user->name) }}" required class="input">
+                                <input id="driverNameInput" type="text" name="driver_name"
+                                       value="{{ $defaultDriverName }}"
+                                       data-self-name="{{ $user->name }}"
+                                       required class="input">
                             </div>
 
                             <div class="field">
@@ -284,8 +303,8 @@
                         <span class="mono strong">{{ $booking->booking_code }}</span>
                     </td>
                     <td data-label="Kendaraan">
-                        <span class="plate">{{ $booking->vehicle->plate_number }}</span>
-                        <span class="cell-sub">{{ $booking->vehicle->name }}</span>
+                        <span class="plate">{{ $booking->vehicle?->plate_number ?? '-' }}</span>
+                        <span class="cell-sub">{{ $booking->vehicle?->name ?? '-' }}</span>
                     </td>
                     <td data-label="Jadwal">
                         <span class="cell-main xs">{{ $booking->start_time->format('d M Y, H:i') }}</span>
@@ -355,21 +374,53 @@
         document.getElementById('searchEnd').value = fmt(dEnd) + 'T' + endHM;
     }
 
+    function syncDriverCompatibility(vehicleType) {
+        var driverSelect = document.getElementById('driverPoolSelect');
+        if (!driverSelect) return;
+        var requireB1 = vehicleType === 'van_logistik';
+        Array.prototype.forEach.call(driverSelect.options, function (opt) {
+            var lic = opt.getAttribute('data-license-type');
+            if (!lic) return;
+            var incompatible = requireB1 && lic === 'SIM_A';
+            opt.disabled = incompatible;
+            if (incompatible && opt.selected) {
+                driverSelect.value = '';
+                onDriverPoolChange(driverSelect);
+            }
+        });
+    }
+
     function selectVehicleCard(id) {
         var select = document.getElementById('vehicleSelect');
-        if (select) select.value = String(id);
+        var vehicleType = '';
+        if (select) {
+            select.value = String(id);
+            var selectedOpt = select.options[select.selectedIndex];
+            vehicleType = selectedOpt ? (selectedOpt.getAttribute('data-vehicle-type') || '') : '';
+        }
         document.querySelectorAll('.vehicle-card').forEach(function (card) {
-            card.classList.toggle('is-selected', card.dataset.vehicleId === String(id));
+            var match = card.dataset.vehicleId === String(id);
+            card.classList.toggle('is-selected', match);
+            if (match && !vehicleType) {
+                vehicleType = card.dataset.vehicleType || '';
+            }
         });
+        syncDriverCompatibility(vehicleType);
     }
 
     function onDriverPoolChange(selectEl) {
         var opt = selectEl.options[selectEl.selectedIndex];
         var driverName = opt ? opt.getAttribute('data-driver-name') : '';
         var nameInput = document.getElementById('driverNameInput');
-        if (driverName && nameInput) {
-            nameInput.value = driverName;
-        }
+        if (!nameInput) return;
+        nameInput.value = driverName || nameInput.getAttribute('data-self-name') || '';
     }
+
+    document.addEventListener('DOMContentLoaded', function () {
+        var select = document.getElementById('vehicleSelect');
+        if (select && select.value) {
+            selectVehicleCard(select.value);
+        }
+    });
 </script>
 @endpush

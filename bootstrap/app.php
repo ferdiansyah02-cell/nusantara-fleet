@@ -7,6 +7,9 @@ use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Http\Request;
 use Illuminate\Session\TokenMismatchException;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\MessageBag;
+use Illuminate\Support\ViewErrorBag;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 
 return Application::configure(basePath: dirname(__DIR__))
@@ -20,7 +23,25 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->redirectUsersTo(function (Request $request): string {
             $user = $request->user();
 
-            return $user ? $user->portalRoute() : route('login');
+            if (! $user) {
+                return route('login');
+            }
+
+            if (! $user->is_active) {
+                Auth::logout();
+                if ($request->hasSession()) {
+                    $request->session()->invalidate();
+                    $request->session()->regenerateToken();
+                    $request->session()->flash('errors', (new ViewErrorBag())->put(
+                        'default',
+                        new MessageBag(['email' => 'Akun Anda sedang dinonaktifkan. Hubungi Administrator.'])
+                    ));
+                }
+
+                return route('login');
+            }
+
+            return $user->portalRoute();
         });
         $middleware->web(prepend: [
             EnsureSessionsTableExists::class,

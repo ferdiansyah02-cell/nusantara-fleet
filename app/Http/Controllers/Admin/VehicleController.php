@@ -13,6 +13,7 @@ use App\Models\User;
 use App\Models\Vehicle;
 use App\Services\BookingService;
 use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
 class VehicleController extends Controller
@@ -46,7 +47,8 @@ class VehicleController extends Controller
             'status' => Vehicle::STATUS_AVAILABLE,
         ]));
 
-        return back()->with('success', "Unit {$validated['plate_number']} berhasil ditambahkan.");
+        return $this->redirectBackWithTab($request, 'vehicles')
+            ->with('success', "Unit {$validated['plate_number']} berhasil ditambahkan.");
     }
 
     /**
@@ -66,7 +68,8 @@ class VehicleController extends Controller
         $validated = $request->validated();
         $vehicle->update(['status' => $validated['status']]);
 
-        return back()->with('success', "Status {$vehicle->plate_number} diperbarui menjadi {$validated['status']}.");
+        return $this->redirectBackWithTab($request, 'vehicles')
+            ->with('success', "Status {$vehicle->plate_number} diperbarui menjadi {$validated['status']}.");
     }
 
     /**
@@ -85,12 +88,14 @@ class VehicleController extends Controller
                 $request->validated()
             );
 
-            return back()->with(
-                'success',
-                "Servis {$vehicle->plate_number} pada KM ".number_format($record->odometer_at_service).' berhasil dicatat.'
-            );
+            return $this->redirectBackWithTab($request, 'vehicles')
+                ->with(
+                    'success',
+                    "Servis {$vehicle->plate_number} pada KM ".number_format($record->odometer_at_service).' berhasil dicatat.'
+                );
         } catch (BookingDomainException $e) {
-            return back()->withErrors(['admin' => $e->getMessage()]);
+            return $this->redirectBackWithTab($request, 'vehicles')
+                ->withErrors(['admin' => $e->getMessage()]);
         }
     }
 
@@ -132,6 +137,24 @@ class VehicleController extends Controller
             ]);
         });
 
-        return back()->with('success', "Pengemudi {$validated['name']} ({$validated['license_type']}) berhasil didaftarkan.");
+        return $this->redirectBackWithTab($request, 'vehicles')
+            ->with('success', "Pengemudi {$validated['name']} ({$validated['license_type']}) berhasil didaftarkan.");
+    }
+
+    /**
+     * Mengembalikan redirect ke halaman sebelumnya sambil mempertahankan tab aktif dashboard admin.
+     *
+     * @param  Request  $request  HTTP request masuk.
+     * @param  string  $defaultTab  Tab bawaan apabila _tab tidak dikirim.
+     * @return RedirectResponse
+     */
+    private function redirectBackWithTab(Request $request, string $defaultTab = 'vehicles'): RedirectResponse
+    {
+        $requestedTab = $request->input('_tab');
+        $tab = is_string($requestedTab) && in_array($requestedTab, ['bookings', 'reports', 'vehicles'], true)
+            ? $requestedTab
+            : $defaultTab;
+
+        return back()->with('_active_tab', $tab);
     }
 }
