@@ -11,6 +11,7 @@ use Carbon\Carbon;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
+use Throwable;
 
 class BookingController extends Controller
 {
@@ -35,13 +36,25 @@ class BookingController extends Controller
         $availableDrivers = collect();
         $requiresHeadApproval = false;
         $availabilityError = null;
-        $startTime = $request->query('start_time');
-        $endTime = $request->query('end_time');
+        $rawStart = $request->query('start_time', old('start_time'));
+        $rawEnd = $request->query('end_time', old('end_time'));
+        $hasInvalidType = ($rawStart !== null && ! is_scalar($rawStart))
+            || ($rawEnd !== null && ! is_scalar($rawEnd));
+        $startTime = is_scalar($rawStart) ? trim((string) $rawStart) : '';
+        $endTime = is_scalar($rawEnd) ? trim((string) $rawEnd) : '';
 
-        if ($startTime && $endTime) {
+        if ($hasInvalidType) {
+            $availabilityError = 'Format tanggal dan jam tidak valid. Silakan pilih ulang jadwal.';
+            $startTime = '';
+            $endTime = '';
+        } elseif ($startTime !== '' && $endTime !== '') {
             try {
-                $parsedStart = Carbon::parse($startTime);
-                $parsedEnd = Carbon::parse($endTime);
+                $timezone = (string) config('app.timezone', 'Asia/Jakarta');
+                $parsedStart = Carbon::parse($startTime, $timezone)->setTimezone($timezone);
+                $parsedEnd = Carbon::parse($endTime, $timezone)->setTimezone($timezone);
+                $startTime = $parsedStart->format('Y-m-d\TH:i');
+                $endTime = $parsedEnd->format('Y-m-d\TH:i');
+
                 $availableVehicles = $this->bookingService->getAvailableVehicles(
                     $parsedStart,
                     $parsedEnd,
@@ -58,6 +71,10 @@ class BookingController extends Controller
                 );
             } catch (BookingDomainException $e) {
                 $availabilityError = $e->getMessage();
+            } catch (Throwable) {
+                $availabilityError = 'Format tanggal dan jam tidak valid. Silakan pilih ulang jadwal.';
+                $startTime = '';
+                $endTime = '';
             }
         }
 

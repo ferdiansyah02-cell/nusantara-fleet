@@ -21,13 +21,15 @@ class SchemaAutoUpgradeService
      * otomatis ditingkatkan ke skema multi-cabang v2 tanpa kehilangan data lama,
      * serta melengkapi akun demo RBAC baru apabila belum ada.
      *
-     * @return void
+     * @return bool  True bila skema & data awal sudah terverifikasi lengkap.
      */
-    public function ensureUpgraded(): void
+    public function ensureUpgraded(): bool
     {
-        // Hanya jalankan peningkatan apabila tabel inti v1 sudah ada
-        if (! Schema::hasTable('divisions') || ! Schema::hasTable('users')) {
-            return;
+        // Hanya jalankan peningkatan apabila seluruh tabel inti v1 sudah ada
+        foreach (['divisions', 'users', 'vehicles', 'bookings', 'vehicle_logs'] as $coreTable) {
+            if (! Schema::hasTable($coreTable)) {
+                return false;
+            }
         }
 
         $isAlreadyCurrent = Schema::hasTable('branches')
@@ -36,16 +38,24 @@ class SchemaAutoUpgradeService
             && Schema::hasTable('maintenance_records')
             && Schema::hasTable('notifications')
             && Schema::hasColumn('users', 'branch_id')
+            && Schema::hasColumn('vehicles', 'branch_id')
             && Schema::hasColumn('vehicles', 'last_service_odometer')
+            && Schema::hasColumn('vehicles', 'service_interval_km')
+            && Schema::hasColumn('vehicles', 'stnk_expiry')
+            && Schema::hasColumn('vehicles', 'kir_expiry')
+            && Schema::hasColumn('vehicles', 'insurance_expiry')
+            && Schema::hasColumn('bookings', 'branch_id')
             && Schema::hasColumn('bookings', 'driver_id')
             && Schema::hasColumn('bookings', 'return_reminder_sent_at')
-            && Schema::hasColumn('vehicle_logs', 'fuel_cost');
+            && Schema::hasColumn('vehicle_logs', 'fuel_cost')
+            && Schema::hasColumn('vehicle_logs', 'toll_cost')
+            && Schema::hasColumn('vehicle_logs', 'other_cost');
 
         if (! $isAlreadyCurrent) {
             $this->upgradeTablesAndColumns();
         }
 
-        $this->ensureDemoRecordsExist();
+        return $this->ensureDemoRecordsExist();
     }
 
     /**
@@ -95,9 +105,25 @@ class SchemaAutoUpgradeService
         if (! Schema::hasColumn('vehicles', 'last_service_odometer')) {
             Schema::table('vehicles', function (Blueprint $table): void {
                 $table->unsignedInteger('last_service_odometer')->default(0)->after('current_odometer');
+            });
+        }
+        if (! Schema::hasColumn('vehicles', 'service_interval_km')) {
+            Schema::table('vehicles', function (Blueprint $table): void {
                 $table->unsignedInteger('service_interval_km')->default(10000)->after('last_service_odometer');
+            });
+        }
+        if (! Schema::hasColumn('vehicles', 'stnk_expiry')) {
+            Schema::table('vehicles', function (Blueprint $table): void {
                 $table->date('stnk_expiry')->nullable()->after('service_interval_km');
+            });
+        }
+        if (! Schema::hasColumn('vehicles', 'kir_expiry')) {
+            Schema::table('vehicles', function (Blueprint $table): void {
                 $table->date('kir_expiry')->nullable()->after('stnk_expiry');
+            });
+        }
+        if (! Schema::hasColumn('vehicles', 'insurance_expiry')) {
+            Schema::table('vehicles', function (Blueprint $table): void {
                 $table->date('insurance_expiry')->nullable()->after('kir_expiry');
             });
         }
@@ -193,7 +219,15 @@ class SchemaAutoUpgradeService
         if (! Schema::hasColumn('vehicle_logs', 'fuel_cost')) {
             Schema::table('vehicle_logs', function (Blueprint $table): void {
                 $table->decimal('fuel_cost', 12, 2)->default(0)->after('distance_km');
+            });
+        }
+        if (! Schema::hasColumn('vehicle_logs', 'toll_cost')) {
+            Schema::table('vehicle_logs', function (Blueprint $table): void {
                 $table->decimal('toll_cost', 12, 2)->default(0)->after('fuel_cost');
+            });
+        }
+        if (! Schema::hasColumn('vehicle_logs', 'other_cost')) {
+            Schema::table('vehicle_logs', function (Blueprint $table): void {
                 $table->decimal('other_cost', 12, 2)->default(0)->after('toll_cost');
             });
         }
@@ -203,17 +237,17 @@ class SchemaAutoUpgradeService
      * Memastikan 5 cabang nasional, backfill branch_id pada data lama, serta seluruh
      * akun demo RBAC v2 (super_admin, division_head, driver) tersedia secara idempoten.
      *
-     * @return void
+     * @return bool  True bila seluruh data awal v2 berhasil diverifikasi.
      */
-    private function ensureDemoRecordsExist(): void
+    private function ensureDemoRecordsExist(): bool
     {
         if (User::query()->count() === 0) {
             (new DatabaseSeeder())->run();
 
-            return;
+            return User::query()->exists() && Branch::query()->where('code', 'JKT')->exists();
         }
 
-        if (Branch::query()->count() === 0) {
+        if (! Branch::query()->where('code', 'JKT')->exists()) {
             (new BranchSeeder())->run();
         }
 
@@ -221,103 +255,119 @@ class SchemaAutoUpgradeService
         $bdg = Branch::query()->where('code', 'BDG')->first();
 
         if (! $jkt) {
-            return;
+            return false;
         }
 
         // Backfill branch_id untuk data lama yang masih NULL
         DB::table('users')->whereNull('branch_id')->update(['branch_id' => $jkt->id]);
         DB::table('vehicles')->whereNull('branch_id')->update(['branch_id' => $jkt->id]);
         DB::table('bookings')->whereNull('branch_id')->update(['branch_id' => $jkt->id]);
+        DB::table('drivers')->whereNull('branch_id')->update(['branch_id' => $jkt->id]);
 
         $ops = Division::query()->where('code', 'OPS')->first() ?? Division::query()->first();
         $sls = Division::query()->where('code', 'SLS')->first() ?? $ops;
 
         if (! $ops) {
-            return;
+            return false;
         }
 
-        // Pastikan akun demo v2 tersedia untuk login cepat
-        User::query()->firstOrCreate(
-            ['email' => 'superadmin@nusantaralogistik.co.id'],
-            [
-                'branch_id' => $jkt->id,
-                'division_id' => $ops->id,
-                'employee_code' => 'SUP-001',
-                'name' => 'Arif Wibowo',
-                'password' => 'password123',
-                'role' => User::ROLE_SUPER_ADMIN,
-                'phone' => '081210000000',
-                'is_active' => true,
-            ]
-        );
+        // Pastikan akun demo v2 tersedia untuk login cepat tanpa memicu tabrakan unique key
+        $this->ensureUser([
+            'branch_id' => $jkt->id,
+            'division_id' => $ops->id,
+            'employee_code' => 'SUP-001',
+            'name' => 'Arif Wibowo',
+            'email' => 'superadmin@nusantaralogistik.co.id',
+            'password' => 'password123',
+            'role' => User::ROLE_SUPER_ADMIN,
+            'phone' => '081210000000',
+            'is_active' => true,
+        ]);
 
         if ($bdg) {
-            User::query()->firstOrCreate(
-                ['email' => 'admin.bdg@nusantaralogistik.co.id'],
-                [
-                    'branch_id' => $bdg->id,
-                    'division_id' => $ops->id,
-                    'employee_code' => 'ADM-002',
-                    'name' => 'Dedi Kurniawan',
-                    'password' => 'password123',
-                    'role' => User::ROLE_ADMIN,
-                    'phone' => '081210000011',
-                    'is_active' => true,
-                ]
-            );
+            $this->ensureUser([
+                'branch_id' => $bdg->id,
+                'division_id' => $ops->id,
+                'employee_code' => 'ADM-002',
+                'name' => 'Dedi Kurniawan',
+                'email' => 'admin.bdg@nusantaralogistik.co.id',
+                'password' => 'password123',
+                'role' => User::ROLE_ADMIN,
+                'phone' => '081210000011',
+                'is_active' => true,
+            ]);
         }
 
-        User::query()->firstOrCreate(
-            ['email' => 'kadiv.ops@nusantaralogistik.co.id'],
-            [
-                'branch_id' => $jkt->id,
-                'division_id' => $ops->id,
-                'employee_code' => 'HD-001',
-                'name' => 'Prasetyo Nugroho',
-                'password' => 'password123',
-                'role' => User::ROLE_DIVISION_HEAD,
-                'phone' => '081210000021',
-                'is_active' => true,
-            ]
-        );
+        $this->ensureUser([
+            'branch_id' => $jkt->id,
+            'division_id' => $ops->id,
+            'employee_code' => 'HD-001',
+            'name' => 'Prasetyo Nugroho',
+            'email' => 'kadiv.ops@nusantaralogistik.co.id',
+            'password' => 'password123',
+            'role' => User::ROLE_DIVISION_HEAD,
+            'phone' => '081210000021',
+            'is_active' => true,
+        ]);
 
-        User::query()->firstOrCreate(
-            ['email' => 'kadiv.sls@nusantaralogistik.co.id'],
-            [
-                'branch_id' => $jkt->id,
-                'division_id' => $sls->id,
-                'employee_code' => 'HD-002',
-                'name' => 'Ratna Permata',
-                'password' => 'password123',
-                'role' => User::ROLE_DIVISION_HEAD,
-                'phone' => '081210000022',
-                'is_active' => true,
-            ]
-        );
+        $this->ensureUser([
+            'branch_id' => $jkt->id,
+            'division_id' => $sls->id,
+            'employee_code' => 'HD-002',
+            'name' => 'Ratna Permata',
+            'email' => 'kadiv.sls@nusantaralogistik.co.id',
+            'password' => 'password123',
+            'role' => User::ROLE_DIVISION_HEAD,
+            'phone' => '081210000022',
+            'is_active' => true,
+        ]);
 
-        $driverUser = User::query()->firstOrCreate(
-            ['email' => 'driver.jkt@nusantaralogistik.co.id'],
-            [
-                'branch_id' => $jkt->id,
-                'division_id' => $ops->id,
-                'employee_code' => 'DRV-001',
-                'name' => 'Slamet Riyadi',
-                'password' => 'password123',
-                'role' => User::ROLE_DRIVER,
-                'phone' => '081210000031',
-                'is_active' => true,
-            ]
-        );
+        $driverUser = $this->ensureUser([
+            'branch_id' => $jkt->id,
+            'division_id' => $ops->id,
+            'employee_code' => 'DRV-001',
+            'name' => 'Slamet Riyadi',
+            'email' => 'driver.jkt@nusantaralogistik.co.id',
+            'password' => 'password123',
+            'role' => User::ROLE_DRIVER,
+            'phone' => '081210000031',
+            'is_active' => true,
+        ]);
 
-        Driver::query()->firstOrCreate(
-            ['user_id' => $driverUser->id],
-            [
+        if (
+            $driverUser
+            && ! Driver::query()->where('user_id', $driverUser->id)->exists()
+            && ! Driver::query()->where('license_number', '3171-B1-202901')->exists()
+        ) {
+            Driver::create([
+                'user_id' => $driverUser->id,
                 'branch_id' => $jkt->id,
                 'license_number' => '3171-B1-202901',
                 'license_type' => Driver::LICENSE_SIM_B1,
                 'license_expiry' => Carbon::now()->addYears(2)->toDateString(),
                 'status' => Driver::STATUS_AVAILABLE,
-            ]
-        );
+            ]);
+        }
+
+        return true;
+    }
+
+    /**
+     * Membuat akun demo secara idempoten dan aman terhadap tabrakan employee_code unik.
+     *
+     * @param  array<string, mixed>  $attributes
+     */
+    private function ensureUser(array $attributes): ?User
+    {
+        $existing = User::query()->where('email', $attributes['email'])->first();
+        if ($existing) {
+            return $existing;
+        }
+
+        if (User::query()->where('employee_code', $attributes['employee_code'])->exists()) {
+            return null;
+        }
+
+        return User::create($attributes);
     }
 }

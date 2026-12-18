@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 
 class NotificationController extends Controller
 {
@@ -16,14 +17,14 @@ class NotificationController extends Controller
      */
     public function markRead(Request $request, string $notificationId): RedirectResponse
     {
-        $notification = $request->user()
-            ->notifications()
-            ->where('id', $notificationId)
-            ->first();
-
-        if ($notification && $notification->read_at === null) {
-            $notification->markAsRead();
+        $user = $request->user();
+        if (! $user || ! $user->is_active) {
+            return $this->rejectInactive($request);
         }
+
+        $user->unreadNotifications()
+            ->where('id', $notificationId)
+            ->update(['read_at' => now()]);
 
         return back();
     }
@@ -36,8 +37,30 @@ class NotificationController extends Controller
      */
     public function markAllRead(Request $request): RedirectResponse
     {
-        $request->user()->unreadNotifications->markAsRead();
+        $user = $request->user();
+        if (! $user || ! $user->is_active) {
+            return $this->rejectInactive($request);
+        }
+
+        $user->unreadNotifications()->update(['read_at' => now()]);
 
         return back()->with('success', 'Seluruh notifikasi telah ditandai dibaca.');
+    }
+
+    private function rejectInactive(Request $request): RedirectResponse
+    {
+        if ($request->expectsJson()) {
+            abort(403, 'Akun tidak aktif atau belum terautentikasi.');
+        }
+
+        Auth::logout();
+        if ($request->hasSession()) {
+            $request->session()->invalidate();
+            $request->session()->regenerateToken();
+        }
+
+        return redirect()
+            ->route('login')
+            ->withErrors(['email' => 'Akun Anda sedang tidak aktif. Silakan hubungi administrator.']);
     }
 }
