@@ -6,6 +6,8 @@ use App\Models\Booking;
 use App\Notifications\BookingReturnReminderNotification;
 use Carbon\Carbon;
 use Illuminate\Console\Command;
+use Illuminate\Support\Facades\Log;
+use Throwable;
 
 class SendReturnRemindersCommand extends Command
 {
@@ -31,7 +33,7 @@ class SendReturnRemindersCommand extends Command
      */
     public function handle(): int
     {
-        $now = Carbon::now();
+        $now = Carbon::now(config('app.timezone', 'Asia/Jakarta'));
         $windowEnd = $now->copy()->addMinutes(30);
 
         $dueBookings = Booking::query()
@@ -45,19 +47,54 @@ class SendReturnRemindersCommand extends Command
         $sentCount = 0;
 
         foreach ($dueBookings as $booking) {
-            $notification = new BookingReturnReminderNotification($booking);
+            $claimed = Booking::query()
+                ->where('id', $booking->id)
+                ->where('status', Booking::STATUS_APPROVED)
+                ->whereNull('return_reminder_sent_at')
+                ->update(['return_reminder_sent_at' => $now]);
 
+            if ($claimed !== 1) {
+                continue;
+            }
+
+            $recipients = [];
             if ($booking->user && $booking->user->is_active) {
-                $booking->user->notify($notification);
+                $recipients[$booking->user->id] = $booking->user;
             }
 
             $driverUser = $booking->driver?->user;
-            if ($driverUser && $driverUser->is_active && $driverUser->id !== $booking->user_id) {
-                $driverUser->notify($notification);
+            if ($driverUser && $driverUser->is_active && ! isset($recipients[$driverUser->id])) {
+                $recipients[$driverUser->id] = $driverUser;
             }
 
-            $booking->update(['return_reminder_sent_at' => $now]);
-            $sentCount++;
+            if ($recipients === []) {
+                continue;
+            }
+
+            $notification = new BookingReturnReminderNotification($booking);
+            $succeeded = 0;
+
+            foreach ($recipients as $recipient) {
+                try {
+                    $recipient->notify($notification);
+                    $succeeded++;
+                } catch (Throwable $e) {
+                    Log::warning('Pengingat pengembalian gagal terkirim: '.$e->getMessage(), [
+                        'booking_id' => $booking->id,
+                        'booking_code' => $booking->booking_code,
+                        'recipient_id' => $recipient->id,
+                    ]);
+                }
+            }
+
+            if ($succeeded > 0) {
+                $sentCount++;
+            } else {
+                Booking::query()
+                    ->where('id', $booking->id)
+                    ->where('return_reminder_sent_at', $now)
+                    ->update(['return_reminder_sent_at' => null]);
+            }
         }
 
         $this->info("Pengingat pengembalian terkirim untuk {$sentCount} peminjaman.");

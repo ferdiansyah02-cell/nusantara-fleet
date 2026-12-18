@@ -63,10 +63,10 @@
         </div>
 
         <div class="row wrap">
-            <button type="button" onclick="setQuickSlot(1, 1, '09:00', '12:00')" class="btn btn-secondary btn-xs">
+            <button type="button" data-quick-slot="1,1,09:00,12:00" class="btn btn-secondary btn-xs">
                 Besok 3 Jam (09:00–12:00)
             </button>
-            <button type="button" onclick="setQuickSlot(1, 1, '08:00', '17:00')" class="btn btn-secondary btn-xs">
+            <button type="button" data-quick-slot="1,1,08:00,17:00" class="btn btn-secondary btn-xs">
                 Besok 9 Jam / Kadiv (08:00–17:00)
             </button>
         </div>
@@ -126,12 +126,22 @@
                     <p class="empty__text">Silakan pilih jadwal lain di luar jam bentrok.</p>
                 </div>
             @else
+                @php
+                    $oldVehicleId = old('vehicle_id') ? (int) old('vehicle_id') : null;
+                    $selectedVehicleId = ($oldVehicleId && $availableVehicles->contains('id', $oldVehicleId))
+                        ? $oldVehicleId
+                        : $availableVehicles->first()?->id;
+                    $oldDriverId = old('driver_id') ? (int) old('driver_id') : null;
+                    $selectedDriverId = ($oldDriverId && $availableDrivers->contains('id', $oldDriverId))
+                        ? $oldDriverId
+                        : null;
+                @endphp
                 <div class="grid-cards" id="vehicleCardGrid">
-                    @foreach($availableVehicles as $index => $vehicle)
-                    @php $isSelected = old('vehicle_id') ? (int) old('vehicle_id') === $vehicle->id : $index === 0; @endphp
+                    @foreach($availableVehicles as $vehicle)
+                    @php $isSelected = $selectedVehicleId === $vehicle->id; @endphp
                     <button type="button"
                             data-vehicle-id="{{ $vehicle->id }}"
-                            onclick="selectVehicleCard({{ $vehicle->id }})"
+                            data-vehicle-type="{{ $vehicle->type }}"
                             class="select-card vehicle-card {{ $isSelected ? 'is-selected' : '' }}">
                         <div class="row between">
                             <span class="plate">{{ $vehicle->plate_number }}</span>
@@ -166,9 +176,11 @@
                         <div class="form-grid form-grid--2">
                             <div class="field">
                                 <label for="vehicleSelect" class="label">Kendaraan Terpilih</label>
-                                <select id="vehicleSelect" name="vehicle_id" required onchange="selectVehicleCard(this.value)" class="select">
+                                <select id="vehicleSelect" name="vehicle_id" required class="select">
                                     @foreach($availableVehicles as $vehicle)
-                                        <option value="{{ $vehicle->id }}" @selected(old('vehicle_id') == $vehicle->id)>
+                                        <option value="{{ $vehicle->id }}"
+                                                data-vehicle-type="{{ $vehicle->type }}"
+                                                @selected($selectedVehicleId === $vehicle->id)>
                                             {{ $vehicle->plate_number }} — {{ $vehicle->name }} ({{ $vehicle->type === 'mobil_dinas' ? 'Mobil Dinas' : 'Van Logistik' }})
                                         </option>
                                     @endforeach
@@ -177,10 +189,13 @@
 
                             <div class="field">
                                 <label for="driverPoolSelect" class="label">Pengemudi Pool (Opsional)</label>
-                                <select id="driverPoolSelect" name="driver_id" onchange="onDriverPoolChange(this)" class="select">
+                                <select id="driverPoolSelect" name="driver_id" class="select">
                                     <option value="">-- Kemudikan Sendiri (Self-Drive) --</option>
                                     @foreach($availableDrivers as $drv)
-                                        <option value="{{ $drv->id }}" data-driver-name="{{ $drv->user?->name }}" @selected(old('driver_id') == $drv->id)>
+                                        <option value="{{ $drv->id }}"
+                                                data-driver-name="{{ $drv->user?->name }}"
+                                                data-license-type="{{ $drv->license_type }}"
+                                                @selected($selectedDriverId === $drv->id)>
                                             {{ $drv->user?->name }} — {{ $drv->license_type }} (s.d. {{ $drv->license_expiry->format('d M Y') }})
                                         </option>
                                     @endforeach
@@ -189,18 +204,21 @@
 
                             <div class="field">
                                 <label for="driverNameInput" class="label">Nama Pengemudi</label>
-                                <input id="driverNameInput" type="text" name="driver_name" value="{{ old('driver_name', $user->name) }}" required class="input">
+                                <input id="driverNameInput" type="text" name="driver_name"
+                                       value="{{ old('driver_name', $user->name) }}"
+                                       data-self-name="{{ $user->name }}"
+                                       required maxlength="120" class="input">
                             </div>
 
                             <div class="field">
                                 <label for="destinationInput" class="label">Tujuan Dinas</label>
-                                <input id="destinationInput" type="text" name="destination" value="{{ old('destination') }}" required
+                                <input id="destinationInput" type="text" name="destination" value="{{ old('destination') }}" required maxlength="255"
                                        placeholder="Contoh: Kawasan Industri Cikarang" class="input">
                             </div>
 
                             <div class="field span-2">
                                 <label for="purposeInput" class="label">Keperluan Dinas</label>
-                                <input id="purposeInput" type="text" name="purpose" value="{{ old('purpose') }}" required
+                                <input id="purposeInput" type="text" name="purpose" value="{{ old('purpose') }}" required maxlength="255"
                                        placeholder="Contoh: Kunjungan klien / pengiriman sampel kargo" class="input">
                             </div>
                         </div>
@@ -284,8 +302,8 @@
                         <span class="mono strong">{{ $booking->booking_code }}</span>
                     </td>
                     <td data-label="Kendaraan">
-                        <span class="plate">{{ $booking->vehicle->plate_number }}</span>
-                        <span class="cell-sub">{{ $booking->vehicle->name }}</span>
+                        <span class="plate">{{ $booking->vehicle?->plate_number ?? '-' }}</span>
+                        <span class="cell-sub">{{ $booking->vehicle?->name ?? '-' }}</span>
                     </td>
                     <td data-label="Jadwal">
                         <span class="cell-main xs">{{ $booking->start_time->format('d M Y, H:i') }}</span>
@@ -343,33 +361,86 @@
 
 @push('scripts')
 <script>
-    function setQuickSlot(startDaysAhead, endDaysAhead, startHM, endHM) {
-        var dStart = new Date();
-        dStart.setDate(dStart.getDate() + startDaysAhead);
-        var dEnd = new Date();
-        dEnd.setDate(dEnd.getDate() + endDaysAhead);
-        var fmt = function (d) {
-            return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
-        };
-        document.getElementById('searchStart').value = fmt(dStart) + 'T' + startHM;
-        document.getElementById('searchEnd').value = fmt(dEnd) + 'T' + endHM;
-    }
+    (function () {
+        var licenseRanks = { SIM_A: 1, SIM_B1: 2, SIM_B2: 3 };
 
-    function selectVehicleCard(id) {
-        var select = document.getElementById('vehicleSelect');
-        if (select) select.value = String(id);
-        document.querySelectorAll('.vehicle-card').forEach(function (card) {
-            card.classList.toggle('is-selected', card.dataset.vehicleId === String(id));
-        });
-    }
+        function syncDriverCompatibility() {
+            var vehicleSelect = document.getElementById('vehicleSelect');
+            var driverSelect = document.getElementById('driverPoolSelect');
+            if (!vehicleSelect || !driverSelect) return;
 
-    function onDriverPoolChange(selectEl) {
-        var opt = selectEl.options[selectEl.selectedIndex];
-        var driverName = opt ? opt.getAttribute('data-driver-name') : '';
-        var nameInput = document.getElementById('driverNameInput');
-        if (driverName && nameInput) {
-            nameInput.value = driverName;
+            var vOpt = vehicleSelect.options[vehicleSelect.selectedIndex];
+            var minRank = vOpt && vOpt.dataset.vehicleType === 'van_logistik' ? 2 : 1;
+            var changed = false;
+
+            Array.prototype.forEach.call(driverSelect.options, function (opt) {
+                if (!opt.value) return;
+                var rank = licenseRanks[opt.dataset.licenseType || ''] || 0;
+                var incompatible = rank < minRank;
+                opt.disabled = incompatible;
+                if (incompatible && opt.selected) {
+                    driverSelect.value = '';
+                    changed = true;
+                }
+            });
+
+            if (changed) onDriverPoolChange(driverSelect);
         }
-    }
+
+        function setQuickSlot(startDaysAhead, endDaysAhead, startHM, endHM) {
+            var dStart = new Date();
+            dStart.setDate(dStart.getDate() + startDaysAhead);
+            var dEnd = new Date();
+            dEnd.setDate(dEnd.getDate() + endDaysAhead);
+            var fmt = function (d) {
+                return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+            };
+            document.getElementById('searchStart').value = fmt(dStart) + 'T' + startHM;
+            document.getElementById('searchEnd').value = fmt(dEnd) + 'T' + endHM;
+        }
+
+        function selectVehicleCard(id) {
+            var select = document.getElementById('vehicleSelect');
+            if (select) select.value = String(id);
+            document.querySelectorAll('.vehicle-card').forEach(function (card) {
+                card.classList.toggle('is-selected', card.dataset.vehicleId === String(id));
+            });
+            syncDriverCompatibility();
+        }
+
+        function onDriverPoolChange(selectEl) {
+            var opt = selectEl.options[selectEl.selectedIndex];
+            var nameInput = document.getElementById('driverNameInput');
+            if (!nameInput) return;
+            var driverName = opt && opt.value ? (opt.getAttribute('data-driver-name') || '') : '';
+            nameInput.value = driverName !== '' ? driverName : (nameInput.dataset.selfName || '');
+        }
+
+        document.addEventListener('click', function (e) {
+            if (!e.target || e.target.nodeType !== 1 || !e.target.closest) return;
+            var slotBtn = e.target.closest('[data-quick-slot]');
+            if (slotBtn) {
+                var parts = (slotBtn.dataset.quickSlot || '').split(',');
+                if (parts.length === 4) {
+                    setQuickSlot(parseInt(parts[0], 10), parseInt(parts[1], 10), parts[2], parts[3]);
+                }
+                return;
+            }
+            var card = e.target.closest('.vehicle-card[data-vehicle-id]');
+            if (card) {
+                selectVehicleCard(card.dataset.vehicleId);
+            }
+        });
+
+        document.getElementById('vehicleSelect')?.addEventListener('change', function () {
+            selectVehicleCard(this.value);
+        });
+
+        document.getElementById('driverPoolSelect')?.addEventListener('change', function () {
+            onDriverPoolChange(this);
+        });
+
+        syncDriverCompatibility();
+    })();
 </script>
 @endpush

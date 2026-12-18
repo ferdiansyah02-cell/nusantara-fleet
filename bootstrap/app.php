@@ -7,6 +7,9 @@ use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Http\Request;
 use Illuminate\Session\TokenMismatchException;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\MessageBag;
+use Illuminate\Support\ViewErrorBag;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 
 return Application::configure(basePath: dirname(__DIR__))
@@ -19,6 +22,21 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->trustProxies(at: '*');
         $middleware->redirectUsersTo(function (Request $request): string {
             $user = $request->user();
+
+            if ($user && ! $user->is_active) {
+                Auth::logout();
+                if ($request->hasSession()) {
+                    $request->session()->invalidate();
+                    $request->session()->regenerateToken();
+                    $errors = new ViewErrorBag();
+                    $errors->put('default', new MessageBag([
+                        'email' => 'Akun Anda sedang tidak aktif. Silakan hubungi administrator.',
+                    ]));
+                    $request->session()->flash('errors', $errors);
+                }
+
+                return route('login');
+            }
 
             return $user ? $user->portalRoute() : route('login');
         });

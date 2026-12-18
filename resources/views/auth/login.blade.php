@@ -98,7 +98,7 @@
                             <input id="passwordInput" type="password" name="password" required
                                    autocomplete="current-password"
                                    class="input" style="padding-right:38px" placeholder="Masukkan kata sandi">
-                            <button type="button" id="togglePasswordBtn" class="input-icon__action" aria-label="Tampilkan kata sandi">
+                            <button type="button" id="togglePasswordBtn" class="input-icon__action" aria-label="Tampilkan kata sandi" aria-pressed="false">
                                 <i data-lucide="eye" class="ic ic-sm"></i>
                             </button>
                         </div>
@@ -119,35 +119,35 @@
                         <span class="mono xs muted">password123</span>
                     </div>
                     <div class="demo-grid">
-                        <button type="button" class="demo-btn" onclick="fillDemo(this, 'superadmin@nusantaralogistik.co.id', 'password123')">
+                        <button type="button" class="demo-btn" data-demo-email="superadmin@nusantaralogistik.co.id" data-demo-password="password123">
                             <span class="demo-btn__icon tone-indigo"><i data-lucide="globe" class="ic ic-sm"></i></span>
                             <span style="min-width:0">
                                 <span class="demo-btn__title truncate" style="display:block">Super Admin</span>
                                 <span class="demo-btn__sub truncate" style="display:block">Lintas 5 Cabang</span>
                             </span>
                         </button>
-                        <button type="button" class="demo-btn" onclick="fillDemo(this, 'admin@nusantaralogistik.co.id', 'password123')">
+                        <button type="button" class="demo-btn" data-demo-email="admin@nusantaralogistik.co.id" data-demo-password="password123">
                             <span class="demo-btn__icon tone-green"><i data-lucide="shield" class="ic ic-sm"></i></span>
                             <span style="min-width:0">
                                 <span class="demo-btn__title truncate" style="display:block">Admin JKT</span>
                                 <span class="demo-btn__sub truncate" style="display:block">Budi Santoso</span>
                             </span>
                         </button>
-                        <button type="button" class="demo-btn" onclick="fillDemo(this, 'kadiv.ops@nusantaralogistik.co.id', 'password123')">
+                        <button type="button" class="demo-btn" data-demo-email="kadiv.ops@nusantaralogistik.co.id" data-demo-password="password123">
                             <span class="demo-btn__icon tone-amber"><i data-lucide="user-check" class="ic ic-sm"></i></span>
                             <span style="min-width:0">
                                 <span class="demo-btn__title truncate" style="display:block">Kepala Divisi</span>
                                 <span class="demo-btn__sub truncate" style="display:block">Kadiv Operasional</span>
                             </span>
                         </button>
-                        <button type="button" class="demo-btn" onclick="fillDemo(this, 'driver.jkt@nusantaralogistik.co.id', 'password123')">
+                        <button type="button" class="demo-btn" data-demo-email="driver.jkt@nusantaralogistik.co.id" data-demo-password="password123">
                             <span class="demo-btn__icon tone-cyan"><i data-lucide="compass" class="ic ic-sm"></i></span>
                             <span style="min-width:0">
                                 <span class="demo-btn__title truncate" style="display:block">Pengemudi</span>
                                 <span class="demo-btn__sub truncate" style="display:block">Slamet Riyadi</span>
                             </span>
                         </button>
-                        <button type="button" class="demo-btn span-full" onclick="fillDemo(this, 'rina.wijaya@nusantaralogistik.co.id', 'password123')">
+                        <button type="button" class="demo-btn span-full" data-demo-email="rina.wijaya@nusantaralogistik.co.id" data-demo-password="password123">
                             <span class="demo-btn__icon tone-blue"><i data-lucide="user" class="ic ic-sm"></i></span>
                             <span style="min-width:0">
                                 <span class="demo-btn__title truncate" style="display:block">Karyawan Pemohon (Cabang Jakarta)</span>
@@ -164,17 +164,22 @@
 
 @push('scripts')
 <script>
-    function fillDemo(btn, email, password) {
-        document.getElementById('emailInput').value = email;
-        document.getElementById('passwordInput').value = password;
+    document.addEventListener('click', function (e) {
+        var btn = e.target && e.target.nodeType === 1 && e.target.closest ? e.target.closest('[data-demo-email]') : null;
+        if (!btn) return;
+        document.getElementById('emailInput').value = btn.dataset.demoEmail || '';
+        document.getElementById('passwordInput').value = btn.dataset.demoPassword || '';
         document.querySelectorAll('.demo-btn').forEach(function (b) { b.classList.remove('is-picked'); });
-        if (btn) btn.classList.add('is-picked');
+        btn.classList.add('is-picked');
         document.getElementById('emailInput').focus();
-    }
+    });
 
     document.getElementById('togglePasswordBtn')?.addEventListener('click', function () {
         var input = document.getElementById('passwordInput');
-        input.type = input.type === 'password' ? 'text' : 'password';
+        var reveal = input.type === 'password';
+        input.type = reveal ? 'text' : 'password';
+        this.setAttribute('aria-pressed', String(reveal));
+        this.setAttribute('aria-label', reveal ? 'Sembunyikan kata sandi' : 'Tampilkan kata sandi');
     });
 </script>
 @endpush

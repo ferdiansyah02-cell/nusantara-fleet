@@ -18,6 +18,14 @@
     $activeBranchName  = $selectedBranchId
         ? ($branches->firstWhere('id', $selectedBranchId)?->name ?? 'Cabang')
         : 'Semua Cabang';
+    $allowedTabs       = ['bookings', 'reports', 'vehicles'];
+    $sessionTab        = session('active_tab');
+    $oldTab            = old('_active_tab');
+    $initialTab        = (is_string($sessionTab) && in_array($sessionTab, $allowedTabs, true))
+        ? $sessionTab
+        : ((is_string($oldTab) && in_array($oldTab, $allowedTabs, true)) ? $oldTab : '');
+    $isVehicleForm     = old('_form') === 'vehicle_store';
+    $isDriverForm      = old('_form') === 'driver_store';
 @endphp
 
 <!-- Top Header, Branch Scope & Period Filter -->
@@ -146,7 +154,12 @@
 
                 <div class="row end mt-4">
                     <button type="button"
-                            onclick="openMaintenanceModal('{{ route('admin.vehicles.maintenance.store', $alert['vehicle_id']) }}', '{{ $alert['plate_number'] }}', {{ $alert['current_odometer'] }})"
+                            data-admin-maintenance
+                            data-action="{{ route('admin.vehicles.maintenance.store', $alert['vehicle_id']) }}"
+                            data-plate="{{ $alert['plate_number'] }}"
+                            data-odo="{{ (int) $alert['current_odometer'] }}"
+                            data-status="{{ $alert['status'] ?? 'available' }}"
+                            data-tab-source="bookings"
                             class="btn btn-dark btn-xs">
                         <i data-lucide="wrench" class="ic ic-xs"></i>
                         Catat Servis
@@ -160,7 +173,7 @@
 @endif
 
 <!-- Section Navigation Tabs -->
-<div class="tabs" role="tablist" data-tab-group="admin">
+<div class="tabs" role="tablist" data-tab-group="admin" data-preserve-tab="1" @if($initialTab !== '') data-initial-tab="{{ $initialTab }}" @endif>
     <button type="button" role="tab" aria-selected="true" data-tab="bookings" class="tab is-active">
         <i data-lucide="clipboard-check" class="ic ic-sm"></i>
         <span>Persetujuan &amp; Pengembalian</span>
@@ -236,6 +249,9 @@
                         default                  => $booking->status,
                     };
                     $canAdminDecide = in_array($booking->status, ['pending', 'pending_admin_approval'], true);
+                    $vehicleCurrentOdo = (int) ($booking->vehicle?->current_odometer ?? 0);
+                    $returnMinOdo = (int) ($booking->checkoutLog?->odometer_start ?? $vehicleCurrentOdo);
+                    $returnSuggestedOdo = max($vehicleCurrentOdo, $returnMinOdo);
                 @endphp
                 <tr data-status="{{ $booking->status }}">
                     <td data-label="Kode">
@@ -245,12 +261,12 @@
                         @endif
                     </td>
                     <td data-label="Pemohon">
-                        <span class="cell-main xs">{{ $booking->user->name }}</span>
-                        <span class="cell-sub">{{ $booking->division->code }} &mdash; {{ $booking->division->name }}</span>
+                        <span class="cell-main xs">{{ $booking->user?->name ?? '-' }}</span>
+                        <span class="cell-sub">{{ $booking->division?->code ?? '-' }} &mdash; {{ $booking->division?->name ?? '-' }}</span>
                     </td>
                     <td data-label="Kendaraan">
-                        <span class="plate">{{ $booking->vehicle->plate_number }}</span>
-                        <span class="cell-sub">KM {{ number_format($booking->vehicle->current_odometer) }} &bull; <span class="text-cyan">{{ $booking->driver_name }}</span></span>
+                        <span class="plate">{{ $booking->vehicle?->plate_number ?? '-' }}</span>
+                        <span class="cell-sub">KM {{ number_format($vehicleCurrentOdo) }} &bull; <span class="text-cyan">{{ $booking->driver_name }}</span></span>
                     </td>
                     <td data-label="Jadwal">
                         <span class="cell-main xs">{{ $booking->start_time->format('d M H:i') }} – {{ $booking->end_time->format('d M H:i') }}</span>
@@ -269,7 +285,10 @@
                                     </button>
                                 </form>
                                 <button type="button"
-                                        onclick="openRejectModal('{{ route('admin.bookings.reject', $booking) }}', '{{ $booking->booking_code }}', '{{ addslashes($booking->destination) }}')"
+                                        data-admin-reject
+                                        data-action="{{ route('admin.bookings.reject', $booking) }}"
+                                        data-code="{{ $booking->booking_code }}"
+                                        data-destination="{{ $booking->destination }}"
                                         class="btn btn-danger-soft btn-xs">
                                     <i data-lucide="x" class="ic ic-xs"></i> Tolak
                                 </button>
@@ -278,7 +297,12 @@
                             <span class="xs text-amber strong">Menunggu Kadiv</span>
                         @elseif($booking->status === 'approved')
                             <button type="button"
-                                    onclick="openReturnModal('{{ route('admin.bookings.return', $booking) }}', '{{ $booking->booking_code }}', '{{ $booking->vehicle->plate_number }}', {{ $booking->vehicle->current_odometer }})"
+                                    data-admin-return
+                                    data-action="{{ route('admin.bookings.return', $booking) }}"
+                                    data-code="{{ $booking->booking_code }}"
+                                    data-plate="{{ $booking->vehicle?->plate_number ?? '-' }}"
+                                    data-min-odo="{{ $returnMinOdo }}"
+                                    data-odo="{{ $returnSuggestedOdo }}"
                                     class="btn btn-primary btn-xs">
                                 <i data-lucide="corner-down-left" class="ic ic-xs"></i> Catat Kembali
                             </button>
@@ -470,62 +494,66 @@
         <div class="card__body">
             <form method="POST" action="{{ route('admin.vehicles.store') }}" class="form-grid">
                 @csrf
+                <input type="hidden" name="_form" value="vehicle_store">
+                <input type="hidden" name="_active_tab" value="vehicles">
                 @if($currentUser->isSuperAdmin())
                     <div class="field">
                         <label class="label">Cabang</label>
                         <select name="branch_id" class="select">
                             @foreach($branches as $branch)
-                                <option value="{{ $branch->id }}">{{ $branch->code }} — {{ $branch->name }}</option>
+                                <option value="{{ $branch->id }}" @selected($isVehicleForm && (int) old('branch_id') === $branch->id)>
+                                    {{ $branch->code }} — {{ $branch->name }}
+                                </option>
                             @endforeach
                         </select>
                     </div>
                 @endif
                 <div class="field">
                     <label class="label">No. Polisi</label>
-                    <input type="text" name="plate_number" placeholder="B 1099 NLG" required class="input">
+                    <input type="text" name="plate_number" value="{{ $isVehicleForm ? old('plate_number') : '' }}" placeholder="B 1099 NLG" maxlength="20" required class="input">
                 </div>
                 <div class="field">
                     <label class="label">Nama / Model Unit</label>
-                    <input type="text" name="name" placeholder="Toyota Innova Zenix" required class="input">
+                    <input type="text" name="name" value="{{ $isVehicleForm ? old('name') : '' }}" placeholder="Toyota Innova Zenix" maxlength="100" required class="input">
                 </div>
                 <div class="field">
                     <label class="label">Jenis Armada</label>
                     <select name="type" class="select">
-                        <option value="mobil_dinas">Mobil Dinas</option>
-                        <option value="van_logistik">Van Logistik</option>
+                        <option value="mobil_dinas" @selected(! $isVehicleForm || old('type', 'mobil_dinas') === 'mobil_dinas')>Mobil Dinas</option>
+                        <option value="van_logistik" @selected($isVehicleForm && old('type') === 'van_logistik')>Van Logistik</option>
                     </select>
                 </div>
                 <div class="field">
                     <label class="label">Merek</label>
-                    <input type="text" name="brand" placeholder="Toyota, Daihatsu..." required class="input">
+                    <input type="text" name="brand" value="{{ $isVehicleForm ? old('brand') : '' }}" placeholder="Toyota, Daihatsu..." maxlength="50" required class="input">
                 </div>
                 <div class="field">
                     <label class="label">Tahun</label>
-                    <input type="number" name="year" value="2025" required class="input">
+                    <input type="number" name="year" value="{{ $isVehicleForm ? old('year', 2025) : 2025 }}" min="2010" max="2035" required class="input">
                 </div>
                 <div class="field">
                     <label class="label">Kapasitas</label>
-                    <input type="number" name="capacity" value="7" required class="input">
+                    <input type="number" name="capacity" value="{{ $isVehicleForm ? old('capacity', 7) : 7 }}" min="1" max="30" required class="input">
                 </div>
                 <div class="field">
                     <label class="label">Odometer Awal (KM)</label>
-                    <input type="number" name="current_odometer" value="0" required class="input">
+                    <input type="number" name="current_odometer" value="{{ $isVehicleForm ? old('current_odometer', 0) : 0 }}" min="0" max="4294967295" required class="input">
                 </div>
                 <div class="field">
                     <label class="label">Interval Servis (KM)</label>
-                    <input type="number" name="service_interval_km" value="10000" class="input">
+                    <input type="number" name="service_interval_km" value="{{ $isVehicleForm ? old('service_interval_km', 10000) : 10000 }}" min="1000" max="100000" class="input">
                 </div>
                 <div class="field">
                     <label class="label">STNK Berlaku s.d.</label>
-                    <input type="date" name="stnk_expiry" class="input">
+                    <input type="date" name="stnk_expiry" value="{{ $isVehicleForm ? old('stnk_expiry') : '' }}" class="input">
                 </div>
                 <div class="field">
                     <label class="label">KIR Berlaku s.d. (Van)</label>
-                    <input type="date" name="kir_expiry" class="input">
+                    <input type="date" name="kir_expiry" value="{{ $isVehicleForm ? old('kir_expiry') : '' }}" class="input">
                 </div>
                 <div class="field">
                     <label class="label">Asuransi Berlaku s.d.</label>
-                    <input type="date" name="insurance_expiry" class="input">
+                    <input type="date" name="insurance_expiry" value="{{ $isVehicleForm ? old('insurance_expiry') : '' }}" class="input">
                 </div>
                 <div class="field span-full" style="align-items:flex-end">
                     <button type="submit" class="btn btn-dark">
@@ -556,13 +584,13 @@
                         <th>No. Polisi / Cabang</th>
                         <th>Unit &amp; Jenis</th>
                         <th class="num">Odometer / Servis</th>
-                        <th>Dokumen (STNK/KIR)</th>
+                        <th>Dokumen (STNK/KIR/Asuransi)</th>
                         <th>Status</th>
                         <th class="actions">Aksi &amp; Servis</th>
                     </tr>
                 </thead>
                 <tbody>
-                    @foreach($vehicles as $vehicle)
+                    @forelse($vehicles as $vehicle)
                     <tr data-row="1">
                         <td data-label="No. Polisi">
                             <span class="plate">{{ $vehicle->plate_number }}</span>
@@ -583,6 +611,9 @@
                             @if($vehicle->kir_expiry)
                                 <span class="cell-sub">KIR: {{ $vehicle->kir_expiry->format('d M Y') }}</span>
                             @endif
+                            @if($vehicle->insurance_expiry)
+                                <span class="cell-sub">Asuransi: {{ $vehicle->insurance_expiry->format('d M Y') }}</span>
+                            @endif
                         </td>
                         <td data-label="Status">
                             <span class="badge {{ $vehicle->status === 'available' ? 'badge-green' : ($vehicle->status === 'maintenance' ? 'badge-amber' : 'badge-gray') }}">
@@ -592,12 +623,18 @@
                         <td class="actions" data-label="Aksi">
                             <div class="inline-actions">
                                 <button type="button"
-                                        onclick="openMaintenanceModal('{{ route('admin.vehicles.maintenance.store', $vehicle) }}', '{{ $vehicle->plate_number }}', {{ $vehicle->current_odometer }})"
+                                        data-admin-maintenance
+                                        data-action="{{ route('admin.vehicles.maintenance.store', $vehicle) }}"
+                                        data-plate="{{ $vehicle->plate_number }}"
+                                        data-odo="{{ (int) $vehicle->current_odometer }}"
+                                        data-status="{{ $vehicle->status }}"
+                                        data-tab-source="vehicles"
                                         class="btn btn-secondary btn-xs">
                                     Servis
                                 </button>
                                 <form method="POST" action="{{ route('admin.vehicles.status', $vehicle) }}" class="inline-actions">
                                     @csrf @method('PATCH')
+                                    <input type="hidden" name="_active_tab" value="vehicles">
                                     <select name="status" class="select select-sm" style="width:auto" aria-label="Status kendaraan">
                                         <option value="available" @selected($vehicle->status === 'available')>Available</option>
                                         <option value="maintenance" @selected($vehicle->status === 'maintenance')>Maintenance</option>
@@ -608,7 +645,11 @@
                             </div>
                         </td>
                     </tr>
-                    @endforeach
+                    @empty
+                    <tr class="empty-row">
+                        <td colspan="6">Belum ada unit armada terdaftar pada cakupan cabang ini.</td>
+                    </tr>
+                    @endforelse
                     <tr class="empty-row" data-filter-empty hidden>
                         <td colspan="6">Tidak ada unit armada yang cocok dengan pencarian.</td>
                     </tr>
@@ -628,13 +669,17 @@
         <div class="card__body stack">
             <form method="POST" action="{{ route('admin.drivers.store') }}" class="card card--muted">
                 @csrf
+                <input type="hidden" name="_form" value="driver_store">
+                <input type="hidden" name="_active_tab" value="vehicles">
                 <div class="card__body form-grid">
                     @if($currentUser->isSuperAdmin())
                         <div class="field">
                             <label class="label">Cabang</label>
                             <select name="branch_id" class="select">
                                 @foreach($branches as $branch)
-                                    <option value="{{ $branch->id }}">{{ $branch->code }} — {{ $branch->name }}</option>
+                                    <option value="{{ $branch->id }}" @selected($isDriverForm && (int) old('branch_id') === $branch->id)>
+                                        {{ $branch->code }} — {{ $branch->name }}
+                                    </option>
                                 @endforeach
                             </select>
                         </div>
@@ -643,41 +688,43 @@
                         <label class="label">Divisi</label>
                         <select name="division_id" class="select">
                             @foreach($divisions as $div)
-                                <option value="{{ $div->id }}">{{ $div->code }} — {{ $div->name }}</option>
+                                <option value="{{ $div->id }}" @selected($isDriverForm && (int) old('division_id') === $div->id)>
+                                    {{ $div->code }} — {{ $div->name }}
+                                </option>
                             @endforeach
                         </select>
                     </div>
                     <div class="field">
                         <label class="label">NIK Pengemudi</label>
-                        <input type="text" name="employee_code" placeholder="DRV-010" required class="input">
+                        <input type="text" name="employee_code" value="{{ $isDriverForm ? old('employee_code') : '' }}" placeholder="DRV-010" maxlength="30" required class="input">
                     </div>
                     <div class="field">
                         <label class="label">Nama Lengkap</label>
-                        <input type="text" name="name" placeholder="Nama Lengkap Pengemudi" required class="input">
+                        <input type="text" name="name" value="{{ $isDriverForm ? old('name') : '' }}" placeholder="Nama Lengkap Pengemudi" maxlength="120" required class="input">
                     </div>
                     <div class="field">
                         <label class="label">Email</label>
-                        <input type="email" name="email" placeholder="driver@nusantaralogistik.co.id" required class="input">
+                        <input type="email" name="email" value="{{ $isDriverForm ? old('email') : '' }}" placeholder="driver@nusantaralogistik.co.id" maxlength="150" required class="input">
                     </div>
                     <div class="field">
                         <label class="label">No. WhatsApp</label>
-                        <input type="text" name="phone" placeholder="0812..." class="input">
+                        <input type="text" name="phone" value="{{ $isDriverForm ? old('phone') : '' }}" placeholder="0812..." maxlength="25" class="input">
                     </div>
                     <div class="field">
                         <label class="label">Nomor SIM</label>
-                        <input type="text" name="license_number" placeholder="3171-B1-..." required class="input">
+                        <input type="text" name="license_number" value="{{ $isDriverForm ? old('license_number') : '' }}" placeholder="3171-B1-..." maxlength="50" required class="input">
                     </div>
                     <div class="field">
                         <label class="label">Golongan SIM</label>
                         <select name="license_type" class="select">
-                            <option value="SIM_A">SIM A (Mobil Dinas)</option>
-                            <option value="SIM_B1" selected>SIM B1 (Mobil Dinas &amp; Van)</option>
-                            <option value="SIM_B2">SIM B2 (Seluruh Armada)</option>
+                            <option value="SIM_A" @selected($isDriverForm && old('license_type') === 'SIM_A')>SIM A (Mobil Dinas)</option>
+                            <option value="SIM_B1" @selected(! $isDriverForm || old('license_type', 'SIM_B1') === 'SIM_B1')>SIM B1 (Mobil Dinas &amp; Van)</option>
+                            <option value="SIM_B2" @selected($isDriverForm && old('license_type') === 'SIM_B2')>SIM B2 (Seluruh Armada)</option>
                         </select>
                     </div>
                     <div class="field">
                         <label class="label">Masa Berlaku SIM</label>
-                        <input type="date" name="license_expiry" required class="input">
+                        <input type="date" name="license_expiry" value="{{ $isDriverForm ? old('license_expiry') : '' }}" required class="input">
                     </div>
                     <div class="field span-full" style="align-items:flex-end">
                         <button type="submit" class="btn btn-cyan">
@@ -744,7 +791,7 @@
             <div class="modal__body">
                 <div class="field">
                     <label for="rejectReasonInput" class="label">Alasan Penolakan (Wajib)</label>
-                    <textarea id="rejectReasonInput" name="rejection_reason" rows="3" required
+                    <textarea id="rejectReasonInput" name="rejection_reason" rows="3" maxlength="500" required
                               placeholder="Tuliskan alasan penolakan pengajuan..." class="textarea"></textarea>
                 </div>
             </div>
@@ -773,7 +820,7 @@
             <div class="modal__body">
                 <div class="field">
                     <label for="returnOdometerInput" class="label">Odometer Akhir (KM)</label>
-                    <input id="returnOdometerInput" type="number" name="end_odometer" required class="input">
+                    <input id="returnOdometerInput" type="number" name="end_odometer" min="0" max="4294967295" required class="input">
                 </div>
                 <div class="form-grid form-grid--2">
                     <div class="field">
@@ -798,20 +845,20 @@
                 <div class="form-grid form-grid--3">
                     <div class="field">
                         <label class="label">Biaya BBM (Rp)</label>
-                        <input type="number" name="fuel_cost" value="0" min="0" step="1000" class="input">
+                        <input type="number" name="fuel_cost" value="0" min="0" max="9999999999.99" step="0.01" class="input">
                     </div>
                     <div class="field">
                         <label class="label">Biaya Tol (Rp)</label>
-                        <input type="number" name="toll_cost" value="0" min="0" step="1000" class="input">
+                        <input type="number" name="toll_cost" value="0" min="0" max="9999999999.99" step="0.01" class="input">
                     </div>
                     <div class="field">
                         <label class="label">Biaya Lain (Rp)</label>
-                        <input type="number" name="other_cost" value="0" min="0" step="1000" class="input">
+                        <input type="number" name="other_cost" value="0" min="0" max="9999999999.99" step="0.01" class="input">
                     </div>
                 </div>
                 <div class="field">
                     <label class="label">Catatan Kondisi (Opsional)</label>
-                    <input type="text" name="notes" placeholder="Contoh: Unit bersih, struk tol terlampir" class="input">
+                    <input type="text" name="notes" maxlength="1000" placeholder="Contoh: Unit bersih, struk tol terlampir" class="input">
                 </div>
             </div>
             <div class="modal__foot">
@@ -836,6 +883,7 @@
         </div>
         <form id="maintenanceModalForm" method="POST" action="">
             @csrf
+            <input type="hidden" name="_active_tab" id="maintenanceActiveTab" value="bookings">
             <div class="modal__body">
                 <div class="form-grid form-grid--2">
                     <div class="field">
@@ -844,19 +892,19 @@
                     </div>
                     <div class="field">
                         <label for="maintenanceOdoInput" class="label">Odometer Servis (KM)</label>
-                        <input id="maintenanceOdoInput" type="number" name="odometer_at_service" required class="input">
+                        <input id="maintenanceOdoInput" type="number" name="odometer_at_service" min="0" max="4294967295" required class="input">
                     </div>
                 </div>
                 <div class="field">
                     <label class="label">Biaya Servis (Rp)</label>
-                    <input type="number" name="cost" value="850000" min="0" step="1000" required class="input">
+                    <input type="number" name="cost" value="850000" min="0" max="9999999999.99" step="0.01" required class="input">
                 </div>
                 <div class="field">
                     <label class="label">Rincian Pekerjaan</label>
-                    <input type="text" name="description" required placeholder="Ganti oli mesin, filter udara & pengecekan rem" class="input">
+                    <input type="text" name="description" maxlength="255" required placeholder="Ganti oli mesin, filter udara & pengecekan rem" class="input">
                 </div>
                 <label class="check">
-                    <input type="checkbox" name="restore_available" value="1" checked>
+                    <input id="maintenanceRestoreCheckbox" type="checkbox" name="restore_available" value="1" checked>
                     <span>Kembalikan status kendaraan ke Available setelah servis</span>
                 </label>
             </div>
@@ -875,14 +923,16 @@
     var chartInitialized = false;
 
     function initDivisionChart() {
-        if (chartInitialized) return;
+        if (chartInitialized || !window.NF) return;
         var canvas = document.getElementById('divisionUsageChart');
         if (!canvas) return;
+        var panel = canvas.closest('[data-tab-panel]');
+        if (panel && panel.hidden) return;
         chartInitialized = true;
 
         window.NF.loadScript('https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js')
             .then(function () {
-                if (!window.Chart) return;
+                if (!window.Chart) { chartInitialized = false; return; }
                 new Chart(canvas.getContext('2d'), {
                     type: 'bar',
                     data: {
@@ -912,30 +962,49 @@
     document.addEventListener('tab:shown', function (e) {
         if (e.detail && e.detail.name === 'reports') initDivisionChart();
     });
-    if (location.hash === '#reports') {
-        document.addEventListener('DOMContentLoaded', initDivisionChart);
-    }
+    document.addEventListener('DOMContentLoaded', initDivisionChart);
 
-    function openRejectModal(actionUrl, code, destination) {
-        document.getElementById('rejectModalForm').action = actionUrl;
-        document.getElementById('rejectModalInfo').textContent = code + ' — Tujuan: ' + destination;
-        window.NF.openModal('rejectModal');
-    }
+    document.addEventListener('click', function (e) {
+        if (!e.target || e.target.nodeType !== 1 || !e.target.closest) return;
 
-    function openReturnModal(actionUrl, code, plate, currentOdo) {
-        document.getElementById('returnModalForm').action = actionUrl;
-        document.getElementById('returnModalInfo').textContent = code + ' · ' + plate + ' (Odometer saat ini: ' + currentOdo.toLocaleString('id-ID') + ' km)';
-        var input = document.getElementById('returnOdometerInput');
-        input.min = String(currentOdo);
-        input.value = String(currentOdo + 25);
-        window.NF.openModal('returnModal');
-    }
+        var rejectBtn = e.target.closest('[data-admin-reject]');
+        if (rejectBtn) {
+            var rejectForm = document.getElementById('rejectModalForm');
+            rejectForm.reset();
+            rejectForm.action = rejectBtn.dataset.action || '';
+            document.getElementById('rejectModalInfo').textContent = (rejectBtn.dataset.code || '') + ' — Tujuan: ' + (rejectBtn.dataset.destination || '');
+            window.NF.openModal('rejectModal');
+            return;
+        }
 
-    function openMaintenanceModal(actionUrl, plate, currentOdo) {
-        document.getElementById('maintenanceModalForm').action = actionUrl;
-        document.getElementById('maintenanceModalInfo').textContent = 'Unit: ' + plate + ' (Odometer tercatat: ' + currentOdo.toLocaleString('id-ID') + ' km)';
-        document.getElementById('maintenanceOdoInput').value = String(currentOdo);
-        window.NF.openModal('maintenanceModal');
-    }
+        var returnBtn = e.target.closest('[data-admin-return]');
+        if (returnBtn) {
+            var minOdo = parseInt(returnBtn.dataset.minOdo || '0', 10) || 0;
+            var currentOdo = parseInt(returnBtn.dataset.odo || '0', 10) || 0;
+            var returnForm = document.getElementById('returnModalForm');
+            returnForm.reset();
+            returnForm.action = returnBtn.dataset.action || '';
+            document.getElementById('returnModalInfo').textContent = (returnBtn.dataset.code || '') + ' · ' + (returnBtn.dataset.plate || '') + ' (KM Awal: ' + minOdo.toLocaleString('id-ID') + ' km)';
+            var returnInput = document.getElementById('returnOdometerInput');
+            returnInput.min = String(minOdo);
+            returnInput.value = String(Math.min(4294967295, Math.max(minOdo, currentOdo) + 25));
+            window.NF.openModal('returnModal');
+            return;
+        }
+
+        var maintBtn = e.target.closest('[data-admin-maintenance]');
+        if (maintBtn) {
+            var maintOdo = parseInt(maintBtn.dataset.odo || '0', 10) || 0;
+            var vehicleStatus = maintBtn.dataset.status || 'available';
+            var maintForm = document.getElementById('maintenanceModalForm');
+            maintForm.reset();
+            maintForm.action = maintBtn.dataset.action || '';
+            document.getElementById('maintenanceActiveTab').value = maintBtn.dataset.tabSource || 'bookings';
+            document.getElementById('maintenanceModalInfo').textContent = 'Unit: ' + (maintBtn.dataset.plate || '') + ' (Odometer tercatat: ' + maintOdo.toLocaleString('id-ID') + ' km)';
+            document.getElementById('maintenanceOdoInput').value = String(maintOdo);
+            document.getElementById('maintenanceRestoreCheckbox').checked = vehicleStatus !== 'inactive';
+            window.NF.openModal('maintenanceModal');
+        }
+    });
 </script>
 @endpush

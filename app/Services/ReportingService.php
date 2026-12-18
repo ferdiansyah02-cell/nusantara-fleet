@@ -122,7 +122,7 @@ class ReportingService
 
         return $divisions->map(function (Division $division): array {
             $totalMinutes = $division->bookings->sum(
-                fn (Booking $b): int => (int) $b->start_time->diffInMinutes($b->end_time)
+                fn (Booking $b): int => max(0, (int) $b->start_time->diffInMinutes($b->end_time))
             );
             $totalDistance = $division->bookings->sum(
                 fn (Booking $b): int => (int) ($b->returnLog?->distance_km ?? 0)
@@ -192,7 +192,7 @@ class ReportingService
                 $effectiveStart = $booking->start_time->gt($monthStart) ? $booking->start_time : $monthStart;
                 $effectiveEnd = $booking->end_time->lt($monthEnd) ? $booking->end_time : $monthEnd;
 
-                return (int) $effectiveStart->diffInMinutes($effectiveEnd);
+                return max(0, (int) $effectiveStart->diffInMinutes($effectiveEnd));
             });
 
             $usedHours = round($totalMinutes / 60, 2);
@@ -324,6 +324,7 @@ class ReportingService
                 'plate_number' => $vehicle->plate_number,
                 'vehicle_name' => $vehicle->name,
                 'type' => $vehicle->type,
+                'status' => $vehicle->status,
                 'branch_code' => $vehicle->branch?->code ?? '-',
                 'current_odometer' => $vehicle->current_odometer,
                 'last_service_odometer' => $vehicle->last_service_odometer ?? 0,
@@ -348,7 +349,16 @@ class ReportingService
     {
         $str = (string) $value;
 
-        if ($str !== '' && in_array($str[0], ['=', '+', '-', '@', "\t", "\r"], true)) {
+        if ($str === '') {
+            return '';
+        }
+
+        if (in_array($str[0], ['=', '+', '-', '@', "\t", "\r", "\n"], true)) {
+            return "'".$str;
+        }
+
+        $trimmed = ltrim($str, " \t\r\n");
+        if ($trimmed !== '' && in_array($trimmed[0], ['=', '+', '-', '@'], true)) {
             return "'".$str;
         }
 

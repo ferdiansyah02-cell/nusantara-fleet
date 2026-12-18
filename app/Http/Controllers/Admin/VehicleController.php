@@ -34,6 +34,7 @@ class VehicleController extends Controller
     {
         $user = $request->user();
         $validated = $request->validated();
+        $activeTab = $this->resolveActiveTab($request, 'vehicles');
 
         $branchId = $user->isSuperAdmin()
             ? ($validated['branch_id'] ?? $user->branch_id)
@@ -46,7 +47,9 @@ class VehicleController extends Controller
             'status' => Vehicle::STATUS_AVAILABLE,
         ]));
 
-        return back()->with('success', "Unit {$validated['plate_number']} berhasil ditambahkan.");
+        return back()
+            ->with('active_tab', $activeTab)
+            ->with('success', "Unit {$validated['plate_number']} berhasil ditambahkan.");
     }
 
     /**
@@ -64,9 +67,12 @@ class VehicleController extends Controller
         }
 
         $validated = $request->validated();
+        $activeTab = $this->resolveActiveTab($request, 'vehicles');
         $vehicle->update(['status' => $validated['status']]);
 
-        return back()->with('success', "Status {$vehicle->plate_number} diperbarui menjadi {$validated['status']}.");
+        return back()
+            ->with('active_tab', $activeTab)
+            ->with('success', "Status {$vehicle->plate_number} diperbarui menjadi {$validated['status']}.");
     }
 
     /**
@@ -78,6 +84,8 @@ class VehicleController extends Controller
      */
     public function storeMaintenance(StoreMaintenanceRecordRequest $request, Vehicle $vehicle): RedirectResponse
     {
+        $activeTab = $this->resolveActiveTab($request, 'bookings');
+
         try {
             $record = $this->bookingService->recordMaintenance(
                 $vehicle,
@@ -85,12 +93,16 @@ class VehicleController extends Controller
                 $request->validated()
             );
 
-            return back()->with(
-                'success',
-                "Servis {$vehicle->plate_number} pada KM ".number_format($record->odometer_at_service).' berhasil dicatat.'
-            );
+            return back()
+                ->with('active_tab', $activeTab)
+                ->with(
+                    'success',
+                    "Servis {$vehicle->plate_number} pada KM ".number_format($record->odometer_at_service).' berhasil dicatat.'
+                );
         } catch (BookingDomainException $e) {
-            return back()->withErrors(['admin' => $e->getMessage()]);
+            return back()
+                ->with('active_tab', $activeTab)
+                ->withErrors(['admin' => $e->getMessage()]);
         }
     }
 
@@ -104,19 +116,24 @@ class VehicleController extends Controller
     {
         $admin = $request->user();
         $validated = $request->validated();
+        $activeTab = $this->resolveActiveTab($request, 'vehicles');
 
         $branchId = $admin->isSuperAdmin()
             ? ($validated['branch_id'] ?? $admin->branch_id)
             : $admin->branch_id;
 
         DB::transaction(function () use ($validated, $branchId): void {
+            $password = isset($validated['password']) && $validated['password'] !== ''
+                ? $validated['password']
+                : 'password123';
+
             $driverUser = User::create([
                 'branch_id' => $branchId,
                 'division_id' => $validated['division_id'],
                 'employee_code' => $validated['employee_code'],
                 'name' => $validated['name'],
                 'email' => $validated['email'],
-                'password' => $validated['password'] ?? 'password123',
+                'password' => $password,
                 'role' => User::ROLE_DRIVER,
                 'phone' => $validated['phone'] ?? null,
                 'is_active' => true,
@@ -132,6 +149,18 @@ class VehicleController extends Controller
             ]);
         });
 
-        return back()->with('success', "Pengemudi {$validated['name']} ({$validated['license_type']}) berhasil didaftarkan.");
+        return back()
+            ->with('active_tab', $activeTab)
+            ->with('success', "Pengemudi {$validated['name']} ({$validated['license_type']}) berhasil didaftarkan.");
+    }
+
+    private function resolveActiveTab(\Illuminate\Http\Request $request, string $default): string
+    {
+        $tab = $request->input('_active_tab');
+        if (is_string($tab) && in_array($tab, ['bookings', 'reports', 'vehicles'], true)) {
+            return $tab;
+        }
+
+        return $default;
     }
 }

@@ -52,6 +52,7 @@ class LoginController extends Controller
             'email' => ['required', 'email'],
             'password' => ['required', 'string'],
         ]);
+        $credentials['email'] = mb_strtolower(trim($credentials['email']));
 
         if (! Auth::attempt(array_merge($credentials, ['is_active' => true]))) {
             return back()->withErrors(['email' => 'Email atau kata sandi tidak valid.'])->onlyInput('email');

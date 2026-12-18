@@ -41,11 +41,11 @@ class BookingManagementController extends Controller
     public function index(Request $request): View
     {
         $user = $request->user()->loadMissing('branch:id,code,name');
-        $selectedMonth = $request->query('month', Carbon::now()->format('Y-m'));
-        $monthStart = Carbon::createFromFormat('Y-m-d', $selectedMonth.'-01')->startOfMonth();
+        $selectedMonth = $this->resolveMonthParam($request->query('month'));
+        $monthStart = Carbon::createFromFormat('!Y-m-d', $selectedMonth.'-01')->startOfMonth();
         $monthEnd = $monthStart->copy()->addMonth();
 
-        $requestedBranchId = $request->filled('branch_id') ? (int) $request->query('branch_id') : null;
+        $requestedBranchId = $this->resolveBranchIdParam($request->query('branch_id'));
         $effectiveBranchId = $user->effectiveBranchId($requestedBranchId);
 
         // Ringkasan jumlah per status via satu query agregat (akurat lintas seluruh halaman)
@@ -74,6 +74,7 @@ class BookingManagementController extends Controller
                 'division:id,code,name',
                 'vehicle:id,plate_number,name,current_odometer',
                 'branch:id,code,city',
+                'checkoutLog:id,booking_id,odometer_start',
                 'returnLog:id,booking_id,distance_km,fuel_cost,toll_cost,other_cost',
             ])
             ->when($effectiveBranchId !== null, fn ($q) => $q->where('branch_id', $effectiveBranchId))
@@ -88,7 +89,7 @@ class BookingManagementController extends Controller
                 ELSE 8 END")
             ->orderByDesc('start_time')
             ->paginate(self::BOOKINGS_PER_PAGE)
-            ->withQueryString();
+            ->appends($request->except(['page', 'tab', '_tab']));
 
         $vehicles = Vehicle::query()
             ->select([
@@ -218,5 +219,23 @@ class BookingManagementController extends Controller
         } catch (BookingDomainException $e) {
             return back()->withErrors(['admin' => $e->getMessage()]);
         }
+    }
+
+    private function resolveMonthParam(mixed $rawMonth): string
+    {
+        if (is_scalar($rawMonth) && preg_match('/^\d{4}-(0[1-9]|1[0-2])$/', (string) $rawMonth) === 1) {
+            return (string) $rawMonth;
+        }
+
+        return Carbon::now()->format('Y-m');
+    }
+
+    private function resolveBranchIdParam(mixed $rawBranchId): ?int
+    {
+        if (is_scalar($rawBranchId) && ctype_digit((string) $rawBranchId) && (int) $rawBranchId > 0) {
+            return (int) $rawBranchId;
+        }
+
+        return null;
     }
 }

@@ -40,6 +40,9 @@ class EnsureSessionsTableExists
         if (! self::$verified && config('session.driver') === 'database') {
             try {
                 $table = (string) config('session.table', 'sessions');
+                if (preg_match('/^[A-Za-z0-9_]+$/', $table) !== 1) {
+                    throw new \InvalidArgumentException('Invalid session table name.');
+                }
                 if (! Schema::hasTable($table)) {
                     $driver = DB::getDriverName();
                     if ($driver === 'sqlite') {
@@ -73,9 +76,11 @@ class EnsureSessionsTableExists
 
         if (! self::$schemaUpgraded && ! app()->environment('testing')) {
             try {
-                app(SchemaAutoUpgradeService::class)->ensureUpgraded();
-                self::$schemaUpgraded = true;
-                BootstrapState::markReady('schema');
+                $upgraded = app(SchemaAutoUpgradeService::class)->ensureUpgraded();
+                if ($upgraded) {
+                    self::$schemaUpgraded = true;
+                    BootstrapState::markReady('schema');
+                }
             } catch (Throwable) {
                 // Abaikan bila koneksi database belum siap pada request awal
             }

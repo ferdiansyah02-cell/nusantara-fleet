@@ -4,6 +4,7 @@ namespace App\Http\Middleware;
 
 use Closure;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 use Symfony\Component\HttpFoundation\Response;
 
 class EnsureUserHasRole
@@ -20,8 +21,24 @@ class EnsureUserHasRole
     {
         $user = $request->user();
 
-        if (! $user || ! $user->is_active) {
+        if (! $user) {
             abort(403, 'Akun tidak aktif atau belum terautentikasi.');
+        }
+
+        if (! $user->is_active) {
+            if ($request->expectsJson()) {
+                abort(403, 'Akun tidak aktif atau belum terautentikasi.');
+            }
+
+            Auth::logout();
+            if ($request->hasSession()) {
+                $request->session()->invalidate();
+                $request->session()->regenerateToken();
+            }
+
+            return redirect()
+                ->route('login')
+                ->withErrors(['email' => 'Akun Anda sedang tidak aktif. Silakan hubungi administrator.']);
         }
 
         if (! in_array($user->role, $roles, true)) {
